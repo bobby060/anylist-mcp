@@ -8,6 +8,8 @@ on:
 
 jobs:
   test:
+    # A same-repo PR's branch already runs CI on push; run pull_request only for forks.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     strategy:
       matrix:

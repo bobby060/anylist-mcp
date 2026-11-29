@@ -1,16 +1,14 @@
 # Stage 1: Install dependencies
-FROM node:22-alpine AS deps
+FROM node:24-alpine AS deps
 WORKDIR /app
+# Build tools for better-sqlite3, used only when no prebuilt binary matches
+RUN apk add --no-cache python3 make g++
 COPY package*.json ./
-RUN npm ci --production
+RUN npm ci --omit=dev
 
 # Stage 2: Runtime image
-FROM node:22-alpine AS runtime
+FROM node:24-alpine AS runtime
 WORKDIR /app
-
-# Install native build tools required by better-sqlite3
-# (better-sqlite3 ships prebuilds, so this is only needed if rebuild is triggered)
-RUN apk add --no-cache python3 make g++
 
 COPY --from=deps /app/node_modules ./node_modules
 COPY src/ ./src/
