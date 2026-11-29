@@ -90,12 +90,7 @@ export function register(server, getClient) {
           if (!recipeName) recipeName = await elicitRequiredField("name", "What should the recipe be called?");
           const existingRecipes = await client.getRecipes(recipeName);
           const exactMatch = findByNameOrId(existingRecipes, recipeName);
-          if (exactMatch) {
-            const confirmed = await elicitConfirmation(`Recipe "${exactMatch.name}" already exists. Overwrite?`);
-            if (!confirmed) return textResponse(`Cancelled — recipe "${exactMatch.name}" was not overwritten.`);
-            await client.deleteRecipe(exactMatch.identifier);
-          }
-          const result = await client.createRecipe({
+          const recipe = {
             name: recipeName,
             ingredients: (ingredients || []).map(i => ({
               name: i.name,
@@ -109,7 +104,16 @@ export function register(server, getClient) {
             prepTime: prep_time ? toSeconds(prep_time) : null,
             cookTime: cook_time ? toSeconds(cook_time) : null,
             servings: servings || null,
-          });
+          };
+          if (exactMatch) {
+            const confirmed = await elicitConfirmation(`Recipe "${exactMatch.name}" already exists. Overwrite?`);
+            if (!confirmed) return textResponse(`Cancelled — recipe "${exactMatch.name}" was not overwritten.`);
+            // Overwrite in place so the recipe keeps its id, and with it its
+            // collections and meal plan events.
+            const result = await client.updateRecipe(exactMatch.identifier, recipe);
+            return textResponse(`Overwrote recipe "${result.name}"`);
+          }
+          const result = await client.createRecipe(recipe);
           return textResponse(`Created recipe "${result.name}"`);
         }
         case "update": {

@@ -108,7 +108,7 @@ Manage AnyList recipes, including URL import and text parsing.
 // Get a recipe by ID (shown by list and get)
 { "name": "recipes", "arguments": { "action": "get", "name": "8f14e45fceea167a5a36dedd4bea2543" } }
 
-// Create a recipe
+// Create a recipe (if the name exists, asks to overwrite it in place; its collections and meal plan events stay)
 { "name": "recipes", "arguments": {
     "action": "create",
     "name": "Simple Pasta",

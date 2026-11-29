@@ -2,6 +2,8 @@ import { describe, it, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import AnyListClient from '../src/anylist-client.js';
 import { AnyList, pb, formPart, startAnyListStandIn } from './anylist-stand-in.js';
+import { register as registerRecipes } from '../src/tools/recipes.js';
+import { createMockServer } from './tools/helpers.js';
 
 // Checks the operations AnyListClient sends to add recipes to, or remove them
 // from, a collection. AnyList's server adds or removes exactly the recipe IDs
@@ -33,13 +35,31 @@ describe('AnyListClient collection membership operations', () => {
     anyList.uid = 'user-1';
     anyList.clientId = 'test-client';
     anyList.accessToken = 'test-token';
-    client = new AnyListClient();
+    client = new AnyListClient({ username: 'x', password: 'x' });
     client.client = anyList;
   });
 
   const posts = () => standIn.requests.filter(r => r.url === '/data/user-recipe-data/update');
   const sentOperations = (post) => pb.PBRecipeOperationList.decode(formPart(post.body, 'operations')).operations;
   const recipeData = () => standIn.userData.recipeDataResponse;
+
+  it('recipes create overwrites in place, keeping the id its collections use', async () => {
+    recipeData().recipes.push({ identifier: 'r-pasta-lower', name: 'pasta', note: 'old' });
+    const { server, handlers } = createMockServer();
+    server.server = {
+      getClientCapabilities: () => ({ elicitation: {} }),
+      elicitInput: async () => ({ action: 'accept', content: { confirm: true } }),
+    };
+    registerRecipes(server, () => Promise.resolve(client));
+    const result = await handlers.recipes({ action: 'create', name: 'pasta', note: 'new', steps: ['Boil'] });
+    assert.equal(result.isError, undefined, result.content[0].text);
+    const ops = posts().flatMap(sentOperations);
+    assert.deepEqual(ops.map(op => op.metadata.handlerId), ['save-recipe']);
+    assert.equal(ops[0].recipe.identifier, 'r-pasta-lower');
+    assert.equal(ops[0].recipe.name, 'pasta');
+    assert.equal(ops[0].recipe.note, 'new');
+    assert.deepEqual(ops[0].recipe.preparationSteps, ['Boil']);
+  });
 
   it('adds with one operation per recipe, each carrying only that recipe', async () => {
     const result = await client.addRecipesToCollection('weeknight', ['Salad', 'Pasta', 'Missing']);

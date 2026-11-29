@@ -639,7 +639,7 @@ class AnyListClient {
       if (!existing) {
         throw new Error(`Recipe "${recipeName}" not found`);
       }
-      if (fields.name !== undefined && recipes.some(r => r !== existing && r.name && r.name.toLowerCase() === fields.name.toLowerCase())) {
+      if (fields.name !== undefined && fields.name !== existing.name && recipes.some(r => r !== existing && r.name && r.name.toLowerCase() === fields.name.toLowerCase())) {
         throw new Error(`Cannot rename to "${fields.name}": a recipe with that name already exists.`);
       }
 
