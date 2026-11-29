@@ -8,3 +8,7 @@ test-anylist-client-unit.js
 API-DISCOVERY.md
 CHANGELOG.md
 *.mcpb
+# Local HTTP-server data and config (SQLite DB, real allowed emails)
+/data/
+/config/
+/allowed-emails.txt

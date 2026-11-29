@@ -38,11 +38,9 @@ export async function loginWithGoogle(idToken) {
 
   // Check if user exists by email (e.g. registered via password first)
   user = getUserByEmail(email);
-  if (user) {
-    // Link Google sub to existing account
-    // (simple update — not handling full account merge)
-    return user;
-  }
+  // An existing user (e.g. registered with a password) signs in by the
+  // verified email each time; their google_sub is left unset.
+  if (user) return user;
 
   // New user — check whitelist before creating
   if (!isEmailAllowed(email)) {

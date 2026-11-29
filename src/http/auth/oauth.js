@@ -120,6 +120,7 @@ router.get(["/oauth/authorize", "/authorize"], (req, res) => {
 // ── Token Endpoint ────────────────────────────────────────────────────────────
 
 router.post(["/oauth/token", "/token"], async (req, res) => {
+  res.set("Cache-Control", "no-store"); // RFC 6749 §5.1: responses carry tokens
   const body = req.body || {};
   const { grant_type, client_id } = body;
   const bodyKeys = Object.keys(body);
@@ -148,6 +149,10 @@ async function handleAuthCodeGrant(req, res) {
   const codeRow = consumeOAuthCode(code);
   if (!codeRow) {
     return res.status(400).json({ error: "invalid_grant", error_description: "Code invalid or expired" });
+  }
+  // RFC 6749 §4.1.3: the code is only good for the client and redirect_uri it was issued to.
+  if ((client_id && client_id !== codeRow.client_id) || (redirect_uri && redirect_uri !== codeRow.redirect_uri)) {
+    return res.status(400).json({ error: "invalid_grant", error_description: "Code was issued to another client or redirect_uri" });
   }
 
   if (code_verifier) {
@@ -391,7 +396,7 @@ function issueCodeAndRedirect(req, res, userId, oauth) {
 export function requireBearerToken(req, res, next) {
   const auth = req.headers["authorization"] || "";
   if (!auth.startsWith("Bearer ")) {
-    console.log(`[oauth] ANOMALOUS bearer missing/wrong auth header: method=${req.method} path=${req.path} auth=${auth ? auth.slice(0, 20) + "…" : "none"} ip=${req.ip}`);
+    console.log(`[oauth] ANOMALOUS bearer missing/wrong auth header: method=${req.method} path=${req.path} auth=${auth ? "non-bearer" : "none"} ip=${req.ip}`);
     res.setHeader("WWW-Authenticate", `Bearer realm="${baseUrl(req)}", resource_metadata="${baseUrl(req)}/.well-known/oauth-protected-resource"`);
     return res.status(401).json({ error: "unauthorized" });
   }

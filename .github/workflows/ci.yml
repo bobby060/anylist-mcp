@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: ['*']
+    branches: ['**'] # '*' stops at '/', missing type/description branches
   pull_request:
     branches: [main]
 
