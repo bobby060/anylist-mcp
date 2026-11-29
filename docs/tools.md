@@ -10,7 +10,7 @@ Functionality is organized into **5 domain-grouped tools**. Every domain tool ta
 
 ## `health_check`
 
-Tests the connection to AnyList and verifies access to the target list.
+Tests the connection to AnyList and verifies access to the target list. With no `list_name` and no default list configured, it reports the account's lists.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -25,7 +25,7 @@ Manage shopping lists and items.
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `action` | enum | Yes | See actions below |
-| `list_name` | string | No | Target list (defaults to configured default) |
+| `list_name` | string | No | Target list. Defaults to the configured default list, else the account's only list; with several lists and no default, the client is asked to pick one (or the call errors if it can't be asked) |
 | `name` | string | For add_item, check_item, uncheck_item, delete_item | Item name |
 | `items` | array | For add_items | Items to add: each a plain name or `{ name, quantity, notes, category, store_name }` |
 | `quantity` | number or string | No | Item quantity, e.g. `2` or `"500 g"` (add_item only, default 1) |
@@ -149,7 +149,9 @@ Manage the AnyList meal planning calendar.
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `action` | enum | Yes | See actions below |
-| `date` | string | For create | Date in `YYYY-MM-DD` format |
+| `date` | string | For create | Date in `YYYY-MM-DD` format; other formats and nonexistent dates are rejected |
+| `start_date` | string | No | Show events on or after this `YYYY-MM-DD` date (list_events only) |
+| `end_date` | string | No | Show events on or before this `YYYY-MM-DD` date (list_events only) |
 | `title` | string | No | Event title (use this or `recipe_id`) |
 | `recipe_id` | string | No | Link an existing recipe by ID |
 | `label_id` | string | No | Meal type label ID (get from `list_labels`) |
@@ -161,6 +163,9 @@ Manage the AnyList meal planning calendar.
 ```json
 // View all meal plan events, sorted by date
 { "name": "meal_plan", "arguments": { "action": "list_events" } }
+
+// View the events in a date range
+{ "name": "meal_plan", "arguments": { "action": "list_events", "start_date": "2025-02-10", "end_date": "2025-02-16" } }
 
 // Get available labels (Breakfast, Lunch, Dinner, etc.) with their IDs
 { "name": "meal_plan", "arguments": { "action": "list_labels" } }
@@ -195,7 +200,7 @@ Organize recipes into named collections.
 // List all collections
 { "name": "recipe_collections", "arguments": { "action": "list" } }
 
-// Create a collection
+// Create a collection (recipe names with no match are listed in the reply)
 { "name": "recipe_collections", "arguments": {
     "action": "create",
     "name": "Weeknight Dinners",
@@ -215,6 +220,9 @@ Organize recipes into named collections.
     "name": "Weeknight Dinners",
     "recipe_names": ["Simple Pasta"]
 } }
+
+// Delete a collection (the recipes themselves are kept)
+{ "name": "recipe_collections", "arguments": { "action": "delete", "name": "Weeknight Dinners" } }
 ```
 
 ---

@@ -576,6 +576,13 @@ try {
     return text;
   });
 
+  await test('meal_plan → create_event with a nonexistent date errors without creating anything', async () => {
+    const r = await client.callTool({ name: 'meal_plan', arguments: { action: 'create_event', date: '2026-02-30', title: '🧪 Bad Date' } });
+    const text = r.content[0].text;
+    if (!r.isError || !text.includes('Invalid date')) throw new Error(text);
+    return text;
+  });
+
   await test('meal_plan → list_events shows created events with IDs', async () => {
     const r = await client.callTool({ name: 'meal_plan', arguments: { action: 'list_events' } });
     const text = r.content[0].text;
@@ -652,11 +659,13 @@ try {
 
   const testCollection = `🧪 Test Collection ${Date.now()}`;
   await test(`recipe_collections → create ("${testCollection}")`, async () => {
+    const missing = `🧪 No Such Recipe ${Date.now()}`;
     const r = await client.callTool({ name: 'recipe_collections', arguments: {
-      action: 'create', name: testCollection,
+      action: 'create', name: testCollection, recipe_names: [missing],
     }});
     const text = r.content[0].text;
     if (r.isError || !text.includes('Created')) throw new Error(text);
+    if (!text.includes(`No recipe found named: ${missing}`)) throw new Error(`missing recipe not reported:\n${text}`);
     return text;
   });
 
