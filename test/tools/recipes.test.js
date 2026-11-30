@@ -1,5 +1,6 @@
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { register } from '../../src/tools/recipes.js';
 import { MockAnyListClient, createMockServer } from './helpers.js';
 
@@ -154,6 +155,23 @@ describe('recipes tool', () => {
       const result = await handlers.recipes({ action: 'import_url', url: 'https://bad-site.com' });
       assert.equal(result.isError, true);
       assert.ok(result.content[0].text.includes('Could not parse'));
+    });
+  });
+
+  describe('normalize', () => {
+    it('shows ISO 8601 times in minutes and saves them in seconds', async () => {
+      const page = http.createServer((req, res) => res.end(`<script type="application/ld+json">${JSON.stringify({
+        '@type': 'Recipe', name: 'Soup', recipeIngredient: ['1 onion'], recipeInstructions: ['Simmer it all'], prepTime: 'PT15M', cookTime: 'PT1H5M',
+      })}</script>`));
+      await new Promise((resolve) => page.listen(0, '127.0.0.1', resolve));
+      try {
+        const result = await handlers.recipes({ action: 'normalize', url: `http://127.0.0.1:${page.address().port}/soup`, save: true });
+        assert.match(result.content[0].text, /Prep: 15 min\nCook: 65 min/);
+        assert.equal(client._recipes[0].prepTime, 900);
+        assert.equal(client._recipes[0].cookTime, 3900);
+      } finally {
+        page.close();
+      }
     });
   });
 

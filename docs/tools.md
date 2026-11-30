@@ -10,7 +10,7 @@ Functionality is organized into **5 domain-grouped tools**. Every domain tool ta
 
 ## `health_check`
 
-Tests the connection to AnyList and verifies access to the target list.
+Tests the connection to AnyList and verifies access to the target list. With no `list_name` and no default list configured, it reports the account's lists.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -25,7 +25,7 @@ Manage shopping lists and items.
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `action` | enum | Yes | See actions below |
-| `list_name` | string | No | Target list (defaults to configured default) |
+| `list_name` | string | No | Target list. Defaults to the configured default list, else the account's only list; with several lists and no default, the client is asked to pick one (or the call errors if it can't be asked) |
 | `name` | string | For item actions | Item name |
 | `quantity` | number | No | Item quantity (add_item only, default 1) |
 | `notes` | string | No | Item notes (add_item only) |
@@ -144,7 +144,7 @@ Manage the AnyList meal planning calendar.
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `action` | enum | Yes | See actions below |
-| `date` | string | For create | Date in `YYYY-MM-DD` format |
+| `date` | string | For create | Date in `YYYY-MM-DD` format; other formats and nonexistent dates are rejected |
 | `title` | string | No | Event title (use this or `recipe_id`) |
 | `recipe_id` | string | No | Link an existing recipe by ID |
 | `label_id` | string | No | Meal type label ID (get from `list_labels`) |
@@ -190,7 +190,7 @@ Organize recipes into named collections.
 // List all collections
 { "name": "recipe_collections", "arguments": { "action": "list" } }
 
-// Create a collection
+// Create a collection (recipe names with no match are listed in the reply)
 { "name": "recipe_collections", "arguments": {
     "action": "create",
     "name": "Weeknight Dinners",
