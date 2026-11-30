@@ -67,6 +67,15 @@ describe('AnyListClient collection membership operations', () => {
     assert.notEqual(ops[0].metadata.operationId, ops[1].metadata.operationId);
   });
 
+  it('updates the cached collection after a change', async () => {
+    await client.removeRecipesFromCollection('Weeknight', ['Pasta']);
+    let [cached] = await client.client.getRecipeCollections();
+    assert.deepEqual(cached.recipeIds, ['r-soup']);
+    await client.addRecipesToCollection('Weeknight', ['Salad']);
+    [cached] = await client.client.getRecipeCollections();
+    assert.deepEqual(cached.recipeIds, ['r-pasta', 'r-soup', 'r-salad']);
+  });
+
   it('reads the account once per change', async () => {
     await client.addRecipesToCollection('Weeknight', ['Salad']);
     assert.equal(standIn.requests.filter(r => r.url === '/data/user-data/get').length, 1);

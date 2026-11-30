@@ -917,6 +917,9 @@ class AnyListClient {
         const form = new FormData();
         form.append('operations', ops.toBuffer());
         await this.client.client.post('data/user-recipe-data/update', { body: form });
+        collection.recipeIds = mode === 'add'
+          ? [...collection.recipeIds, ...ids]
+          : collection.recipeIds.filter(id => !ids.includes(id));
         console.error(`${mode === 'add' ? 'Added' : 'Removed'} ${ids.length} recipe(s) ${mode === 'add' ? 'to' : 'from'} collection: ${collection.name}`);
       }
       return { name: collection.name, changed, unchanged, notFound };
