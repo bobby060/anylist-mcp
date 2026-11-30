@@ -190,7 +190,7 @@ Organize recipes into named collections.
 // List all collections
 { "name": "recipe_collections", "arguments": { "action": "list" } }
 
-// Create a collection
+// Create a collection (recipe names with no match are listed in the reply)
 { "name": "recipe_collections", "arguments": {
     "action": "create",
     "name": "Weeknight Dinners",
