@@ -99,6 +99,23 @@ describe('AnyListClient against a stand-in AnyList', () => {
     });
   });
 
+  it('reports a failed update to an existing item', async () => {
+    lists([{ identifier: 'groceries', name: 'Groceries', timestamp: 1, items: [{ identifier: 'milk', listId: 'groceries', name: 'Milk', checked: false }] }]);
+    standIn.respond = (request, res) => {
+      if (request.url !== '/data/shopping-lists/update') return false;
+      res.statusCode = 500;
+      res.end();
+      return true;
+    };
+    try {
+      const client = await signedInClient();
+      await client.connect();
+      await assert.rejects(() => client.addItem('Milk', 2), /Failed to add item "Milk"/);
+    } finally {
+      standIn.respond = null;
+    }
+  });
+
   it('assigns a store whose name differs only in case', async () => {
     standIn.userData.shoppingListsResponse.listResponses = [
       { listId: 'groceries', isFullSync: true, stores: [{ identifier: 's-costco', listId: 'groceries', name: 'Costco' }] },

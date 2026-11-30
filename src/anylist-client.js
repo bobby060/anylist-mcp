@@ -154,7 +154,7 @@ class AnyListClient {
           }
 
           console.error(`Unchecked existing item: ${existingItem.name}`);
-          existingItem.save();
+          await existingItem.save();
         } else {
 
           // Item already exists and is unchecked, no action needed
@@ -165,7 +165,7 @@ class AnyListClient {
           }
           // Category not used if item already has a category
 
-          existingItem.save();
+          await existingItem.save();
         }
       } else {
         // Item doesn't exist, create new one
