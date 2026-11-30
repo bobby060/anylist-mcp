@@ -272,8 +272,10 @@ export function getTokenByRefresh(refreshToken) {
   return getDb().prepare("SELECT * FROM oauth_tokens WHERE refresh_token = ?").get(refreshToken);
 }
 
-export function deleteTokensByRefresh(refreshToken) {
-  getDb().prepare("DELETE FROM oauth_tokens WHERE refresh_token = ?").run(refreshToken);
+/** Delete a refresh token's row if it hasn't expired; returns whether it did. */
+export function consumeRefreshToken(refreshToken) {
+  return getDb().prepare("DELETE FROM oauth_tokens WHERE refresh_token = ? AND refresh_expires_at >= ?")
+    .run(refreshToken, Math.floor(Date.now() / 1000)).changes > 0;
 }
 
 export function deleteExpiredTokens() {
