@@ -116,7 +116,7 @@ specific paths while leaving the OAuth and MCP endpoints unprotected.
 **Important**: Do NOT enable Cloudflare Access on:
 - `/.well-known/*` — OAuth metadata discovery
 - `/oauth/*`, `/register`, `/authorize`, `/token` — OAuth flow endpoints
-- `/`, `/mcp` — MCP API endpoint
+- `/`, `/mcp`, `/mcp/*` — MCP API endpoint (OAuth routes are also served under `/mcp`)
 - `/sse`, `/messages` — Home Assistant endpoints
 
 Cloudflare Access on these paths will break Claude's OAuth login flow.
