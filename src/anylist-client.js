@@ -874,13 +874,15 @@ class AnyListClient {
     }
     const verb = mode === 'add' ? 'add recipes to' : 'remove recipes from';
     try {
-      const userData = await this.client._getUserData(true);
-      const recipeData = userData.recipeDataResponse;
-      const raw = (recipeData.recipeCollections || []).find(c => c.name && c.name.toLowerCase() === collectionName.toLowerCase());
-      if (!raw) throw new Error(`Recipe collection "${collectionName}" not found`);
+      // One fetch for both: getRecipes() re-derives from the response
+      // getRecipeCollections(true) just fetched, as in getRecipeCollections().
+      const collections = await this.client.getRecipeCollections(true);
+      this.client.recipes = null;
+      const recipes = await this.client.getRecipes();
+      const collection = collections.find(c => c.name && c.name.toLowerCase() === collectionName.toLowerCase());
+      if (!collection) throw new Error(`Recipe collection "${collectionName}" not found`);
 
-      const inCollection = new Set(raw.recipeIds || []);
-      const recipes = recipeData.recipes || [];
+      const inCollection = new Set(collection.recipeIds);
       const changed = [];
       const unchanged = [];
       const notFound = [];
@@ -900,13 +902,13 @@ class AnyListClient {
         const operations = ids.map(id => {
           const op = new pb.PBRecipeOperation();
           op.setMetadata({ operationId: uuid(), handlerId, userId: this.client.uid });
-          op.setRecipeDataId(recipeData.recipeDataId);
+          op.setRecipeDataId(this.client.recipeDataId);
           op.setRecipeCollection(new pb.PBRecipeCollection({
-            identifier: raw.identifier,
-            timestamp: raw.timestamp,
-            name: raw.name,
+            identifier: collection.identifier,
+            timestamp: collection.timestamp,
+            name: collection.name,
             recipeIds: [id],
-            collectionSettings: raw.collectionSettings,
+            collectionSettings: collection.collectionSettings,
           }));
           return op;
         });
@@ -915,9 +917,9 @@ class AnyListClient {
         const form = new FormData();
         form.append('operations', ops.toBuffer());
         await this.client.client.post('data/user-recipe-data/update', { body: form });
-        console.error(`${mode === 'add' ? 'Added' : 'Removed'} ${ids.length} recipe(s) ${mode === 'add' ? 'to' : 'from'} collection: ${raw.name}`);
+        console.error(`${mode === 'add' ? 'Added' : 'Removed'} ${ids.length} recipe(s) ${mode === 'add' ? 'to' : 'from'} collection: ${collection.name}`);
       }
-      return { name: raw.name, changed, unchanged, notFound };
+      return { name: collection.name, changed, unchanged, notFound };
     } catch (error) {
       throw new Error(`Failed to ${verb} collection: ${error.message}`);
     }
