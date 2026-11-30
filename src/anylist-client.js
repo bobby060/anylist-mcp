@@ -2,6 +2,11 @@ import path from 'node:path';
 import AnyList from '../anylist-js/lib/index.js';
 import { normalizeRecipe } from './recipe-normalizer.js';
 
+/** A Date's local calendar day as YYYY-MM-DD. */
+function localDateString(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 class AnyListClient {
   /**
    * @param {{ username?: string, password?: string, defaultListName?: string, storageDir?: string }} [credentials]
@@ -17,6 +22,10 @@ class AnyListClient {
     this._storageDir = storageDir || null;
   }
 
+  /**
+   * Sign in if needed, reload the lists, and return the list named `listName`
+   * (or the default list). With neither, only reloads the lists and returns null.
+   */
   async connect(listName = null) {
     const username = this._username || process.env.ANYLIST_USERNAME;
     const password = this._password || process.env.ANYLIST_PASSWORD;
@@ -24,12 +33,6 @@ class AnyListClient {
 
     if (!username || !password) {
       const error = new Error('Missing AnyList credentials. Provide username and password.');
-      console.error(error.message);
-      throw error;
-    }
-
-    if (!targetListName) {
-      const error = new Error('No list name provided and no default list configured');
       console.error(error.message);
       throw error;
     }
@@ -43,6 +46,9 @@ class AnyListClient {
       // Rebuild lists on every call: AnyList's websocket pushes only mark
       // anylist-js's copy stale, and this downloads only what changed.
       await this.client.getLists();
+
+      // Without a list name or a default, only the lists are loaded.
+      if (!targetListName) return null;
 
       // Find the target list. It is returned, not kept: calls running at the
       // same time may each use a different list.
@@ -351,7 +357,7 @@ class AnyListClient {
   async _setStore(list, item, storeName) {
     let storeIds = [];
     if (storeName) {
-      const store = list.findStoreByName(storeName);
+      const store = (list.stores || []).find(s => s.name.toLowerCase() === storeName.toLowerCase());
       if (!store) {
         const available = (list.stores || []).map(s => s.name).join(', ') || 'none';
         throw new Error(`Store "${storeName}" not found. Available stores: ${available}`);
@@ -707,6 +713,10 @@ class AnyListClient {
     }
     try {
       const eventObj = { date: new Date(`${date}T12:00:00`) };
+      // Date parsing rolls 2026-02-30 over to March; only a round trip shows it.
+      if (Number.isNaN(eventObj.date.getTime()) || localDateString(eventObj.date) !== date) {
+        throw new Error(`Invalid date "${date}"; use YYYY-MM-DD`);
+      }
       if (title) eventObj.title = title;
       if (recipeId) eventObj.recipeId = recipeId;
       if (labelId) eventObj.labelId = labelId;
@@ -802,17 +812,19 @@ class AnyListClient {
     }
     try {
       const recipeIds = [];
+      const notFound = [];
       if (recipeNames.length > 0) {
         const recipes = await this.client.getRecipes(true);
         for (const rName of recipeNames) {
           const r = recipes.find(r => r.name && r.name.toLowerCase() === rName.toLowerCase());
           if (r) recipeIds.push(r.identifier);
+          else notFound.push(rName);
         }
       }
       const collection = await this.client.createRecipeCollection({ name, recipeIds });
       await collection.save();
       console.error(`Created recipe collection: ${name}`);
-      return { identifier: collection.identifier, name: collection.name };
+      return { identifier: collection.identifier, name: collection.name, notFound };
     } catch (error) {
       throw new Error(`Failed to create recipe collection: ${error.message}`);
     }

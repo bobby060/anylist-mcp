@@ -35,8 +35,16 @@ describe('recipe_collections tool', () => {
     });
 
     it('creates collection with recipes', async () => {
+      client._recipes.push({ name: 'Pasta' });
       await handlers.recipe_collections({ action: 'create', name: 'Favs', recipe_names: ['Pasta'] });
       assert.equal(client._collections[client._collections.length - 1].recipeNames[0], 'Pasta');
+    });
+
+    it('reports recipe names it could not find', async () => {
+      client._recipes.push({ name: 'Pasta' });
+      const result = await handlers.recipe_collections({ action: 'create', name: 'Favs', recipe_names: ['Pasta', 'Missing'] });
+      assert.match(result.content[0].text, /Created recipe collection "Favs"\nNo recipe found named: Missing/);
+      assert.deepEqual(client._collections[0].recipeNames, ['Pasta']);
     });
   });
 

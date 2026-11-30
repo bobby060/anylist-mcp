@@ -162,6 +162,7 @@ function parseSchemaSteps(instructions) {
   return steps.filter(Boolean);
 }
 
+// An ISO 8601 duration (PT1H30M) in seconds, the unit AnyList stores.
 function parseDuration(iso) {
   if (!iso || typeof iso !== 'string') return null;
   const match = iso.match(/PT(?:(\d+)H)?(?:(\d+)M)?/i);
@@ -169,7 +170,7 @@ function parseDuration(iso) {
   const hours = parseInt(match[1] || '0', 10);
   const minutes = parseInt(match[2] || '0', 10);
   const total = hours * 60 + minutes;
-  return total > 0 ? `${total} min` : null;
+  return total > 0 ? total * 60 : null;
 }
 
 function parseServings(recipeYield) {
