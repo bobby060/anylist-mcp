@@ -44,6 +44,17 @@ describe("createSessionStore", () => {
     assert.equal(entry.closed, true);
   });
 
+  it("leaves an idle SSE stream open; its socket ends it", async () => {
+    const store = createSessionStore({ idleMs: 50 });
+    const entry = await connectedEntry("user-a");
+    store.set("sid1", { ...entry, stream: true });
+
+    await sleep(120);
+
+    assert.notEqual(store.get("sid1", "user-a"), null);
+    assert.equal(entry.closed, false);
+  });
+
   it("keeps a session that is in use", async () => {
     const store = createSessionStore({ idleMs: 80 });
     const entry = await connectedEntry("user-a");

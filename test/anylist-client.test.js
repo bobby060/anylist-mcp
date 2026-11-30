@@ -54,4 +54,22 @@ describe('AnyListClient sign-in against a stand-in AnyList', () => {
     assert.equal(client.client, null);
     await waitFor(() => standIn.openSockets() === 0);
   });
+
+  it('closes the websocket of a sign-in whose first read fails', async () => {
+    standIn.sockets = [];
+    standIn.respond = (request, res) => {
+      if (request.url !== '/data/user-data/get') return false;
+      res.statusCode = 500;
+      res.end();
+      return true;
+    };
+    try {
+      const client = newClient();
+      await assert.rejects(() => client.connect());
+      assert.equal(client.client, null);
+      await waitFor(() => standIn.sockets.length > 0 && standIn.openSockets() === 0);
+    } finally {
+      standIn.respond = null;
+    }
+  });
 });

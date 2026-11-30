@@ -5,13 +5,14 @@
 // reach another user's AnyList account) by presenting their Mcp-Session-Id.
 //
 // A session unused for `idleMs` is closed. Its client gets a 404 for the old
-// id and starts a new session.
+// id and starts a new session. An entry with `stream: true` (legacy SSE) is
+// left open: its socket ends it.
 export function createSessionStore({ idleMs } = {}) {
   const sessions = new Map();
   const timers = new Map();
 
   function touch(id) {
-    if (!idleMs) return;
+    if (!idleMs || sessions.get(id).stream) return;
     clearTimeout(timers.get(id));
     const timer = setTimeout(() => {
       const entry = sessions.get(id);
