@@ -48,6 +48,13 @@ describe('recipe_collections tool', () => {
       assert.equal(client._collections.length, 0);
     });
 
+    it('deletes by id and names the deleted collection', async () => {
+      client._collections.push({ identifier: 'c-1', name: 'Old Collection', recipeCount: 0, recipeNames: [] });
+      const result = await handlers.recipe_collections({ action: 'delete', name: 'c-1' });
+      assert.ok(result.content[0].text.includes('Deleted recipe collection "Old Collection"'));
+      assert.equal(client._collections.length, 0);
+    });
+
     it('returns error for non-existent collection', async () => {
       const result = await handlers.recipe_collections({ action: 'delete', name: 'Nope' });
       assert.equal(result.isError, true);

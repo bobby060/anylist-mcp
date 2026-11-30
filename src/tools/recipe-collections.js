@@ -9,11 +9,12 @@ export function register(server, getClient) {
     title: "Recipe Collections",
     description: `Manage AnyList recipe collections. Actions:
 - list: Show all collections with recipe counts and names
-- create: Create a new collection, optionally with recipes`,
+- create: Create a new collection, optionally with recipes
+- delete: Delete a collection (its recipes are not deleted)`,
     inputSchema: {
       action: z.enum(["list", "create", "delete"]).describe("The collection action to perform"),
-      name: z.string().optional().describe("Collection name (required for create, delete)"),
-      recipe_names: z.array(z.string()).optional().describe("Recipe names to include (create only)"),
+      name: z.string().optional().describe("Collection name (required for create, delete). For delete, a collection id also works, and names match the same way as recipe names."),
+      recipe_names: z.array(z.string()).optional().describe("Recipe names or ids to include (create only)"),
     }
   }, async (params) => {
     const { action, name, recipe_names } = params;
@@ -36,8 +37,8 @@ export function register(server, getClient) {
         case "delete": {
           let deleteCollectionName = name;
           if (!deleteCollectionName) deleteCollectionName = await elicitRequiredField("name", "Which collection would you like to delete?");
-          await client.deleteRecipeCollection(deleteCollectionName);
-          return textResponse(`Deleted recipe collection "${deleteCollectionName}"`);
+          const deleted = await client.deleteRecipeCollection(deleteCollectionName);
+          return textResponse(`Deleted recipe collection "${deleted.name}"`);
         }
       }
     } catch (error) {
