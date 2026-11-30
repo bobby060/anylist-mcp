@@ -134,7 +134,7 @@ describe('AnyListClient against a stand-in AnyList', () => {
 
   it('imports a recipe whose page gives ISO 8601 times', async () => {
     const page = http.createServer((req, res) => res.end(`<script type="application/ld+json">${JSON.stringify({
-      '@type': 'Recipe', name: 'Soup', recipeIngredient: ['1 onion'], recipeInstructions: ['Simmer it all'], prepTime: 'PT15M', cookTime: 'PT1H5M',
+      '@type': 'Recipe', name: 'Soup', recipeIngredient: ['1 onion'], recipeInstructions: ['Simmer it all'], prepTime: 'PT15M30S', cookTime: 'P1DT2H',
     })}</script>`));
     await new Promise((resolve) => page.listen(0, '127.0.0.1', resolve));
     standIn.requests = [];
@@ -145,8 +145,8 @@ describe('AnyListClient against a stand-in AnyList', () => {
       const [op] = standIn.requests
         .filter(r => r.url === '/data/user-recipe-data/update')
         .flatMap(r => pb.PBRecipeOperationList.decode(formPart(r.body, 'operations')).operations);
-      assert.equal(op.recipe.prepTime, 15 * 60);
-      assert.equal(op.recipe.cookTime, 65 * 60);
+      assert.equal(op.recipe.prepTime, 15 * 60 + 30);
+      assert.equal(op.recipe.cookTime, 26 * 60 * 60);
     } finally {
       page.close();
     }
