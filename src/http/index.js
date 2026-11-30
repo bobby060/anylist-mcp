@@ -32,7 +32,7 @@ function validateEnv() {
     console.error(`Missing required environment variables: ${missing.join(", ")}`);
     process.exit(1);
   }
-  if (process.env.SERVER_SECRET_KEY.length !== 64) {
+  if (!/^[0-9a-f]{64}$/i.test(process.env.SERVER_SECRET_KEY)) {
     console.error("SERVER_SECRET_KEY must be a 64-character hex string (32 bytes).");
     process.exit(1);
   }
