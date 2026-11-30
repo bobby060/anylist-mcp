@@ -34,9 +34,7 @@ export function register(server, getClient) {
           let collectionName = name;
           if (!collectionName) collectionName = await elicitRequiredField("name", "What should the collection be called?");
           const result = await client.createRecipeCollection(collectionName, recipe_names || []);
-          let text = `Created recipe collection "${result.name}"`;
-          if (result.notFound.length > 0) text += `\nNo recipe found named: ${result.notFound.join(', ')}`;
-          return textResponse(text);
+          return textResponse(`Created recipe collection "${result.name}"`);
         }
         case "add_recipes":
         case "remove_recipes": {

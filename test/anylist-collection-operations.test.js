@@ -78,14 +78,6 @@ describe('AnyListClient collection membership operations', () => {
     assert.equal(posts().length, 0);
   });
 
-  it('creates a collection with the recipes it finds and reports the rest', async () => {
-    const result = await client.createRecipeCollection('Lunch', ['salad', 'Missing']);
-    assert.deepEqual(result.notFound, ['Missing']);
-    const [op] = sentOperations(posts()[0]);
-    assert.equal(op.recipeCollection.name, 'Lunch');
-    assert.deepEqual(op.recipeCollection.recipeIds, ['r-salad']);
-  });
-
   it('throws when the collection does not exist', async () => {
     await assert.rejects(() => client.removeRecipesFromCollection('Nope', ['Pasta']), /Recipe collection "Nope" not found/);
     assert.equal(posts().length, 0);

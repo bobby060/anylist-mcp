@@ -837,19 +837,17 @@ class AnyListClient {
     }
     try {
       const recipeIds = [];
-      const notFound = [];
       if (recipeNames.length > 0) {
         const recipes = await this.client.getRecipes();
         for (const rName of recipeNames) {
           const r = recipes.find(r => r.name && r.name.toLowerCase() === rName.toLowerCase());
           if (r) recipeIds.push(r.identifier);
-          else notFound.push(rName);
         }
       }
       const collection = await this.client.createRecipeCollection({ name, recipeIds });
       await collection.save();
       console.error(`Created recipe collection: ${name}`);
-      return { identifier: collection.identifier, name: collection.name, notFound };
+      return { identifier: collection.identifier, name: collection.name };
     } catch (error) {
       throw new Error(`Failed to create recipe collection: ${error.message}`);
     }

@@ -183,14 +183,9 @@ export class MockAnyListClient {
   async getRecipeCollections() { return [...this._collections]; }
 
   async createRecipeCollection(name, recipeNames = []) {
-    const found = [], notFound = [];
-    for (const rName of recipeNames) {
-      const r = this._recipes.find(r => r.name.toLowerCase() === rName.toLowerCase());
-      if (r) found.push(r.name); else notFound.push(rName);
-    }
-    const c = { identifier: 'c-1', name, recipeCount: found.length, recipeNames: found };
+    const c = { identifier: 'c-1', name, recipeCount: recipeNames.length, recipeNames };
     this._collections.push(c);
-    return { identifier: c.identifier, name, notFound };
+    return c;
   }
 
   async _changeRecipeCollection(adding, name, recipeNames) {
