@@ -845,7 +845,7 @@ class AnyListClient {
       const recipeIds = [];
       const notFound = [];
       if (recipeNames.length > 0) {
-        const recipes = await this.client.getRecipes();
+        const recipes = await this.client.getRecipes(true);
         for (const rName of recipeNames) {
           const r = recipes.find(r => r.name && r.name.toLowerCase() === rName.toLowerCase());
           if (r) recipeIds.push(r.identifier);

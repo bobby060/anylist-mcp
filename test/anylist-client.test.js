@@ -160,4 +160,18 @@ describe('AnyListClient against a stand-in AnyList', () => {
     }
     assert.equal(standIn.requests.filter(r => r.url === '/data/meal-planning-calendar/update').length, 0);
   });
+
+  it('finds a recipe added since the last read when creating a collection', async () => {
+    const recipeData = standIn.userData.recipeDataResponse;
+    recipeData.recipes = [{ identifier: 'r-pie', name: 'Pie' }];
+    try {
+      const client = await signedInClient();
+      await client.client.getRecipes();
+      recipeData.recipes = [...recipeData.recipes, { identifier: 'r-cake', name: 'Cake' }];
+      const result = await client.createRecipeCollection('Desserts', ['Cake']);
+      assert.deepEqual(result.notFound, []);
+    } finally {
+      recipeData.recipes = [];
+    }
+  });
 });
