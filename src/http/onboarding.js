@@ -1,7 +1,7 @@
 import { Router } from "express";
 import AnyListClient from "../anylist-client.js";
 import { upsertAnyListCredentials, getAnyListCredentials } from "./db.js";
-import { evictSession } from "./session-manager.js";
+import { changeCredentials } from "./session-manager.js";
 import { basePath } from "./auth/oauth.js";
 
 const router = Router();
@@ -30,27 +30,29 @@ router.post("/setup", async (req, res) => {
     return res.redirect(`${basePath()}/setup`);
   }
 
-  // Test the credentials before saving
-  const testClient = new AnyListClient({
-    username: anylist_username,
-    password: anylist_password,
-    defaultListName: default_list || null,
-  });
+  // Test the credentials before saving. No session runs during the check,
+  // and the next one starts with whatever was saved.
+  const verifyError = await changeCredentials(req.session.userId, async () => {
+    const testClient = new AnyListClient({
+      username: anylist_username,
+      password: anylist_password,
+      defaultListName: default_list || null,
+    });
 
-  const verifyError = await verifyCredentials(testClient, default_list);
+    const error = await verifyCredentials(testClient, default_list);
+    if (!error) {
+      upsertAnyListCredentials(req.session.userId, {
+        username: anylist_username,
+        password: anylist_password,
+        defaultListName: default_list || null,
+      });
+    }
+    return error;
+  });
   if (verifyError) {
     req.session.setupError = verifyError;
     return res.redirect(`${basePath()}/setup`);
   }
-
-  upsertAnyListCredentials(req.session.userId, {
-    username: anylist_username,
-    password: anylist_password,
-    defaultListName: default_list || null,
-  });
-
-  // Evict any cached session so the new credentials take effect immediately
-  evictSession(req.session.userId);
 
   // If an OAuth flow was pending, continue it
   if (req.session.oauthParams) {
@@ -62,7 +64,8 @@ router.post("/setup", async (req, res) => {
 /**
  * Log in to AnyList with the submitted credentials (always), then check the
  * default list if one was given. A default list that doesn't exist is allowed
- * once login has succeeded. Returns an error message, or null on success.
+ * once login has succeeded. Closes the client. Returns an error message, or
+ * null on success.
  */
 export async function verifyCredentials(client, defaultList) {
   try {
@@ -72,6 +75,8 @@ export async function verifyCredentials(client, defaultList) {
   } catch (err) {
     if (client.client && err.message.includes("not found")) return null;
     return `Could not connect to AnyList: ${err.message}`;
+  } finally {
+    await client.disconnect();
   }
 }
 
