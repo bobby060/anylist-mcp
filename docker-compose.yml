@@ -11,7 +11,6 @@ services:
       SERVER_SECRET_KEY: ${SERVER_SECRET_KEY}
       SESSION_SECRET: ${SESSION_SECRET}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
-      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       ANYLIST_SESSION_IDLE_MINUTES: ${ANYLIST_SESSION_IDLE_MINUTES:-30}
       ALLOWED_REDIRECT_HOSTS: ${ALLOWED_REDIRECT_HOSTS:-}
       ALLOWED_EMAILS_FILE: /config/allowed-emails.txt
@@ -24,7 +23,7 @@ services:
 
   # ── Dev tunnel (quick tunnel, no account needed) ───────────────────────────
   # URL is printed to logs and changes every restart.
-  # Usage: docker compose --profile dev up --build
+  # Usage: make dev (docker compose --profile cloudflare-temp up --build -d)
   cloudflared-temp:
     profiles: [cloudflare-temp]
     image: cloudflare/cloudflared:latest
@@ -36,7 +35,7 @@ services:
 
   # ── Prod tunnel (named tunnel, requires CLOUDFLARE_TUNNEL_TOKEN) ───────────
   # Stable URL on your own domain. Set CLOUDFLARE_TUNNEL_TOKEN in .env.
-  # Usage: docker compose --profile prod up
+  # Usage: make prod (docker compose --profile cloudflare-named up -d)
   cloudflared-named:
     profiles: [cloudflare-named]
     image: cloudflare/cloudflared:latest

@@ -75,7 +75,7 @@
   "compatibility": {
     "platforms": ["darwin", "win32", "linux"],
     "runtimes": {
-      "node": ">=16.0.0"
+      "node": ">=20.0.0"
     }
   }
 }

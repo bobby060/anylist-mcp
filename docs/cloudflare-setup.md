@@ -70,7 +70,7 @@ cp allowed-emails.example.txt config/allowed-emails.txt
 # Edit .env — set SERVER_SECRET_KEY and SESSION_SECRET
 # Edit config/allowed-emails.txt — add your email address
 
-# 2. Start everything with the dev profile
+# 2. Start the server (no tunnel container)
 docker compose up --build
 ```
 
@@ -115,8 +115,9 @@ specific paths while leaving the OAuth and MCP endpoints unprotected.
 
 **Important**: Do NOT enable Cloudflare Access on:
 - `/.well-known/*` — OAuth metadata discovery
-- `/oauth/*` — OAuth flow endpoints
-- `/mcp` — MCP API endpoint
+- `/oauth/*`, `/register`, `/authorize`, `/token` — OAuth flow endpoints
+- `/`, `/mcp` — MCP API endpoint
+- `/sse`, `/messages` — Home Assistant endpoints
 
 Cloudflare Access on these paths will break Claude's OAuth login flow.
 
@@ -138,7 +139,7 @@ and requires OAuth authentication for the MCP endpoint.
 ---
 
 ## Authentication
-Currently only username/password authentication is supported. In the future I hope to add Google Oauth authentication. Warning: The authentication workflow hasn't really been validated, so insert disclaimer here about use at your own risk etc. etc.
+Users sign in with an email and password registered on this server, or with Google when `GOOGLE_CLIENT_ID` is set (add the server's URL as an authorized JavaScript origin of that OAuth client). Either way, a new account can only be created for an email in `allowed-emails.txt`. Warning: The authentication workflow hasn't really been validated, so insert disclaimer here about use at your own risk etc. etc.
 
 
 

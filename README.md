@@ -49,7 +49,7 @@ cd anylist-mcp
 make install
 ```
 
-Add to your MCP config (`~/.claude/claude_desktop_config.json` or equivalent):
+Add to your MCP config (Claude Desktop: `~/Library/Application Support/Claude/claude_desktop_config.json` on macOS, `%APPDATA%\Claude\claude_desktop_config.json` on Windows; Claude Code: `.mcp.json` or `claude mcp add`):
 
 ```json
 {
@@ -94,7 +94,7 @@ make dev
 ```
 
 **Allowed Hosts**
-Initial allowed redirect hosts for login are "claude.ai", "claude.com", "localhost", "127.0.0.1". To add more, add in your .env file.
+Initial allowed redirect hosts for login are "claude.ai", "claude.com", "localhost", "127.0.0.1". To add more, set `ALLOWED_REDIRECT_HOSTS` (comma-separated) in your .env file.
 
 ---
 
@@ -143,7 +143,6 @@ make pack   # produces anylist-mcp.mcpb
 
 ## Roadmap
 
-- **Google OAuth** — allow users to sign in to the HTTP MCP server with their Google account instead of a separate password.
 - **Web gui-based workflow for created oauth client credentials**
 ---
 
