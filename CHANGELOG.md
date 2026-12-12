@@ -1,3 +1,10 @@
+## [1.9.7](https://github.com/bobby060/anylist-mcp/compare/v1.9.6...v1.9.7) (2026-12-12)
+
+
+### Bug Fixes
+
+* close AnyList websocket when a session is evicted ([2482a2a](https://github.com/bobby060/anylist-mcp/commit/2482a2a10f6d68ebd2e442f0a86477d899ff0b33))
+
 ## [1.9.6](https://github.com/bobby060/anylist-mcp/compare/v1.9.5...v1.9.6) (2026-11-28)
 
 
