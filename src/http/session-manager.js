@@ -48,12 +48,12 @@ export function evictSession(userId) {
   if (session) {
     clearTimeout(session.timer);
     sessions.delete(userId);
+    // Close the AnyList websocket, otherwise it keeps refetching lists in the background.
+    session.client.disconnect().catch(() => {}); // disconnect() logs its own errors
   }
 }
 
 function resetIdleTimer(userId, session) {
   clearTimeout(session.timer);
-  session.timer = setTimeout(() => {
-    sessions.delete(userId);
-  }, IDLE_TIMEOUT_MS);
+  session.timer = setTimeout(() => evictSession(userId), IDLE_TIMEOUT_MS);
 }
