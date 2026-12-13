@@ -365,6 +365,14 @@ try {
     return `ID ${testRecipeId} confirmed in list`;
   });
 
+  await test(`recipes → get by ID`, async () => {
+    if (!testRecipeId) return '(skipped — no recipe ID from get)';
+    const r = await client.callTool({ name: 'recipes', arguments: { action: 'get', name: testRecipeId } });
+    const text = r.content[0].text;
+    if (r.isError || !text.startsWith(`# ${testRecipe}`)) throw new Error(text);
+    return `id ${testRecipeId} resolves to "${testRecipe}"`;
+  });
+
   // Recipes: update — partial, in-place. Only provided fields change; the
   // identifier and every untouched field must survive. Never delete + recreate.
   async function getRecipeText(nm) {
