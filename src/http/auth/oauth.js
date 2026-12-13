@@ -10,7 +10,7 @@ import {
   saveOAuthTokens,
   getTokenRecord,
   getTokenByRefresh,
-  deleteTokensByRefresh,
+  consumeRefreshToken,
   getAnyListCredentials,
 } from "../db.js";
 import { loginWithPassword, registerWithPassword } from "./providers/password.js";
@@ -132,10 +132,11 @@ router.get(["/oauth/authorize", "/authorize"], (req, res) => {
 // ── Token Endpoint ────────────────────────────────────────────────────────────
 
 router.post(["/oauth/token", "/token"], async (req, res) => {
+  res.set("Cache-Control", "no-store"); // RFC 6749 §5.1: responses carry tokens
   const body = req.body || {};
   const { grant_type, client_id } = body;
   const bodyKeys = Object.keys(body);
-  console.log(`[oauth] token request grant_type=${grant_type} client_id=${client_id ? client_id.slice(0, 8) + "…" : "none"} fields=${bodyKeys.join(",")}`);
+  console.log(`[oauth] token request grant_type=${grant_type} client_id=${client_id ? String(client_id).slice(0, 8) + "…" : "none"} fields=${bodyKeys.join(",")}`);
 
   if (grant_type === "authorization_code") {
     return handleAuthCodeGrant(req, res);
@@ -161,28 +162,29 @@ async function handleAuthCodeGrant(req, res) {
   if (!codeRow) {
     return res.status(400).json({ error: "invalid_grant", error_description: "Code invalid or expired" });
   }
+  // RFC 6749 §4.1.3: the code is only good for the client and redirect_uri it was issued to.
+  if ((client_id && client_id !== codeRow.client_id) || (redirect_uri && redirect_uri !== codeRow.redirect_uri)) {
+    return res.status(400).json({ error: "invalid_grant", error_description: "Code was issued to another client or redirect_uri" });
+  }
 
-  if (code_verifier) {
-    // Public client: verify PKCE
-    const expected = codeRow.code_challenge;
-    const method = codeRow.challenge_method;
-    const verifierHash = method === "S256"
-      ? createHash("sha256").update(code_verifier).digest("base64url")
-      : code_verifier; // plain (discouraged)
-    if (verifierHash !== expected) {
+  // A code issued with a PKCE challenge needs its verifier, and a verifier for
+  // a code issued without one is refused (RFC 9700 §4.8.2: PKCE downgrade).
+  if (codeRow.code_challenge || code_verifier !== undefined) {
+    const verifierHash = typeof code_verifier !== "string" ? null
+      : codeRow.challenge_method === "S256"
+        ? createHash("sha256").update(code_verifier).digest("base64url")
+        : code_verifier; // plain (discouraged)
+    if (!codeRow.code_challenge || verifierHash !== codeRow.code_challenge) {
       return res.status(400).json({ error: "invalid_grant", error_description: "PKCE verification failed" });
     }
-  } else if (client_id && client_secret) {
-    // Confidential client: verify client secret
-    const client = getOAuthClientWithSecret(client_id);
-    if (!client || !client.client_secret_hash || client_id !== codeRow.client_id) {
-      return res.status(401).json({ error: "invalid_client" });
-    }
-    const valid = await bcrypt.compare(client_secret, client.client_secret_hash);
-    if (!valid) {
-      return res.status(401).json({ error: "invalid_client" });
-    }
-  } else {
+  }
+  // A confidential client must authenticate with its client_id and client_secret.
+  const client = getOAuthClientWithSecret(codeRow.client_id);
+  if (client?.client_secret_hash) {
+    const authenticated = client_id && typeof client_secret === "string" && client_secret &&
+      await bcrypt.compare(client_secret, client.client_secret_hash);
+    if (!authenticated) return res.status(401).json({ error: "invalid_client" });
+  } else if (!codeRow.code_challenge) {
     return res.status(400).json({ error: "invalid_request", error_description: "Missing code_verifier or client credentials" });
   }
 
@@ -206,7 +208,7 @@ async function handleAuthCodeGrant(req, res) {
 }
 
 async function handleRefreshGrant(req, res) {
-  const { refresh_token } = req.body;
+  const { refresh_token, client_id, client_secret } = req.body;
   if (!refresh_token) {
     return res.status(400).json({ error: "invalid_request" });
   }
@@ -214,8 +216,23 @@ async function handleRefreshGrant(req, res) {
   if (!tokenRow || tokenRow.refresh_expires_at < Math.floor(Date.now() / 1000)) {
     return res.status(400).json({ error: "invalid_grant", error_description: "Refresh token invalid or expired" });
   }
+  // RFC 6749 §6: the refresh token is bound to its client, and a confidential
+  // client must authenticate with its client_id and client_secret.
+  if (client_id && client_id !== tokenRow.client_id) {
+    return res.status(400).json({ error: "invalid_grant", error_description: "Refresh token was issued to another client" });
+  }
+  const client = getOAuthClientWithSecret(tokenRow.client_id);
+  if (client?.client_secret_hash) {
+    const authenticated = client_id && typeof client_secret === "string" && client_secret &&
+      await bcrypt.compare(client_secret, client.client_secret_hash);
+    if (!authenticated) return res.status(401).json({ error: "invalid_client" });
+  }
 
-  deleteTokensByRefresh(refresh_token);
+  // Checked again after the await: overlapping requests can both get here,
+  // and the token can expire meanwhile. Only one unexpired consume succeeds.
+  if (!consumeRefreshToken(refresh_token)) {
+    return res.status(400).json({ error: "invalid_grant", error_description: "Refresh token invalid or expired" });
+  }
 
   const accessToken = randomBytes(32).toString("hex");
   const newRefreshToken = randomBytes(32).toString("hex");
@@ -239,7 +256,7 @@ async function handleRefreshGrant(req, res) {
 async function handleClientCredentialsGrant(req, res) {
   const { client_id, client_secret } = req.body;
 
-  if (!client_id || !client_secret) {
+  if (typeof client_id !== "string" || !client_id || typeof client_secret !== "string" || !client_secret) {
     console.log(`[oauth] client_credentials missing fields: client_id=${!!client_id} client_secret=${!!client_secret}`);
     return res.status(400).json({ error: "invalid_request", error_description: "Missing client_id or client_secret" });
   }
@@ -403,7 +420,7 @@ function issueCodeAndRedirect(req, res, userId, oauth) {
 export function requireBearerToken(req, res, next) {
   const auth = req.headers["authorization"] || "";
   if (!auth.startsWith("Bearer ")) {
-    console.log(`[oauth] ANOMALOUS bearer missing/wrong auth header: method=${req.method} path=${req.path} auth=${auth ? auth.slice(0, 20) + "…" : "none"} ip=${req.ip}`);
+    console.log(`[oauth] ANOMALOUS bearer missing/wrong auth header: method=${req.method} path=${req.path} auth=${auth ? "non-bearer" : "none"} ip=${req.ip}`);
     res.setHeader("WWW-Authenticate", `Bearer realm="${baseUrl(req)}", resource_metadata="${baseUrl(req)}/.well-known/oauth-protected-resource"`);
     return res.status(401).json({ error: "unauthorized" });
   }
