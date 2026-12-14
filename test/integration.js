@@ -68,6 +68,18 @@ try {
     return r.content[0].text.split('\n')[0];
   });
 
+  // Shopping: list_items with no list_name falls back to ANYLIST_LIST_NAME.
+  // Without the fallback, an account with more than one list needs elicitation,
+  // which this test client doesn't support, so the call errors instead.
+  await test(`shopping → list_items without list_name uses ANYLIST_LIST_NAME`, async () => {
+    if (!process.env.ANYLIST_LIST_NAME) return 'skipped: ANYLIST_LIST_NAME not set';
+    const r = await client.callTool({ name: 'shopping', arguments: { action: 'list_items' } });
+    const text = r.content[0].text;
+    const expected = `"${process.env.ANYLIST_LIST_NAME}"`;
+    if (r.isError || !text.includes(expected)) throw new Error(text);
+    return text.split('\n')[0];
+  });
+
   // Shopping: add_item, then check_item
   const testItem = `🧪 Integration Test ${Date.now()}`;
   await test(`shopping → add_item ("${testItem}")`, async () => {
