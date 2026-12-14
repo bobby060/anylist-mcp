@@ -4,6 +4,7 @@ import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import AnyListClient from '../src/anylist-client.js';
 
 dotenv.config();
 
@@ -67,6 +68,38 @@ try {
     const r = await client.callTool({ name: 'shopping', arguments: { action: 'list_items', list_name: LIST_NAME } });
     return r.content[0].text.split('\n')[0];
   });
+
+  // Shopping: list_items reflects changes made by another client (e.g. the AnyList app).
+  // The server has already loaded and selected LIST_NAME above; a second, independent
+  // client then changes the list behind its back.
+  const freshItem = `🧪 Freshness Test ${Date.now()}`;
+  const otherClient = new AnyListClient();
+  try {
+    await test(`shopping → list_items sees "${freshItem}" added by another client`, async () => {
+      await otherClient.connect(LIST_NAME);
+      await otherClient.addItem(freshItem);
+      const r = await client.callTool({ name: 'shopping', arguments: { action: 'list_items', list_name: LIST_NAME } });
+      const text = r.content[0].text;
+      if (!text.includes(freshItem)) throw new Error(`"${freshItem}" not in list_items; server served a stale list`);
+      return `"${freshItem}" visible`;
+    });
+
+    await test(`shopping → list_items no longer shows "${freshItem}" after another client deletes it`, async () => {
+      await otherClient.connect(LIST_NAME);
+      await otherClient.deleteItem(freshItem);
+      const r = await client.callTool({ name: 'shopping', arguments: { action: 'list_items', list_name: LIST_NAME } });
+      const text = r.content[0].text;
+      if (text.includes(freshItem)) throw new Error(`"${freshItem}" still in list_items; server served a stale list`);
+      return `"${freshItem}" gone`;
+    });
+  } finally {
+    // Clean up if a step failed before the delete above ran.
+    try {
+      await otherClient.connect(LIST_NAME);
+      if (otherClient.targetList.getItemByName(freshItem)) await otherClient.deleteItem(freshItem);
+    } catch {}
+    try { await otherClient.disconnect(); } catch {}
+  }
 
   // Shopping: add_item, then check_item
   const testItem = `🧪 Integration Test ${Date.now()}`;
