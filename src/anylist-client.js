@@ -32,15 +32,16 @@ class AnyListClient {
       throw error;
     }
 
-    // If already connected to the same list, skip reconnection
-    if (this.client && this.targetList && this.targetList.name === targetListName) {
-      return true;
-    }
-
     try {
       // Create AnyList client if not already authenticated
       if (!this.client) {
         await this._authenticate(username, password);
+      } else {
+        // Reload lists on every call instead of serving the copy cached at login.
+        // anylist-js only refreshes via its websocket, which can silently stop
+        // (dropped connection, expired token, process suspended), and each refresh
+        // builds new List objects, so a previously selected targetList goes stale.
+        await this.client.getLists();
       }
 
       // Find the target list
