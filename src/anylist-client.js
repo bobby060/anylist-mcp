@@ -136,9 +136,13 @@ class AnyListClient {
       throw error;
     }
 
+    // A call running alongside may connect() and replace targetList with a
+    // freshly synced copy that doesn't have this item yet; keep this one.
+    const list = this.targetList;
     try {
       // First, check if item already exists
-      const existingItem = this.targetList.getItemByName(itemName);
+      const existingItem = list.getItemByName(itemName);
+      let item = existingItem;
 
       if (existingItem) {
         // Item exists - check if it's checked (completed)
@@ -182,13 +186,14 @@ class AnyListClient {
         }
 
         const newItem = this.client.createItem(itemOptions);
-        await this.targetList.addItem(newItem);
+        await list.addItem(newItem);
+        item = newItem;
 
         console.error(`Added new item: ${newItem.name}`);
       }
 
       if (store) {
-        await this.setItemStore(itemName, store);
+        await this._setStore(list, item, store);
       }
 
     } catch (error) {
@@ -365,11 +370,15 @@ class AnyListClient {
     if (!item) {
       throw new Error(`Item "${itemName}" not found in list`);
     }
+    await this._setStore(this.targetList, item, storeName);
+  }
+
+  async _setStore(list, item, storeName) {
     let storeIds = [];
     if (storeName) {
-      const store = this.targetList.findStoreByName(storeName);
+      const store = list.findStoreByName(storeName);
       if (!store) {
-        const available = (this.targetList.stores || []).map(s => s.name).join(', ') || 'none';
+        const available = (list.stores || []).map(s => s.name).join(', ') || 'none';
         throw new Error(`Store "${storeName}" not found. Available stores: ${available}`);
       }
       storeIds = [store.identifier];

@@ -81,6 +81,40 @@ describe('AnyListClient against a stand-in AnyList', () => {
     assert.deepEqual(client.targetList.items.map((i) => i.name), ['Milk']);
   });
 
+  it('sets the store on an item added while another call re-syncs the list', async () => {
+    lists().splice(1);
+    lists()[0] = { ...lists()[0], timestamp: 4, items: [] };
+    standIn.userData.shoppingListsResponse.listResponses = [{
+      listId: 'groceries',
+      isFullSync: true,
+      stores: [{ identifier: 'costco', listId: 'groceries', name: 'Costco' }],
+    }];
+    const client = newClient();
+    await client.connect('Groceries');
+
+    // Hold the add on the wire while another call syncs the list without it.
+    let release;
+    standIn.respond = (request, res) => {
+      if (request.url !== '/data/shopping-lists/update' || release) return false;
+      release = () => res.end('');
+      return true;
+    };
+    try {
+      const adding = client.addItem('Milk', 1, null, 'other', 'Costco');
+      await waitFor(() => release);
+      await push(client, 'refresh-shopping-lists');
+      await client.connect('Groceries');
+      release();
+      await adding;
+    } finally {
+      standIn.respond = null;
+      standIn.userData.shoppingListsResponse.listResponses = [];
+    }
+
+    const updates = standIn.requests.filter((r) => r.url === '/data/shopping-lists/update');
+    assert.ok(updates.at(-1).body.toString('latin1').includes('add-list-item-store-id'));
+  });
+
   it('keeps its AnyList tokens and account copy in its storage directory', async () => {
     lists().splice(1);
     const client = newClient();
