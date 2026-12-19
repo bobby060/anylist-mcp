@@ -56,17 +56,16 @@ router.post("/setup", async (req, res) => {
     return res.redirect(`${basePath()}/setup`);
   }
 
+  // Close the user's session and delete its saved tokens before saving: they
+  // may be for the account being replaced, so the next session signs in fresh
+  // with the new credentials. Nothing here awaits, so no request runs between.
+  evictSession(req.session.userId);
+  rmSync(path.join(anyListStorageDir(req.session.userId), "credentials"), { force: true });
   upsertAnyListCredentials(req.session.userId, {
     username: anylist_username,
     password: anylist_password,
     defaultListName: default_list || null,
   });
-
-  // Evict any cached session so the new credentials take effect immediately.
-  // Its saved tokens may be for the account being replaced, so the next
-  // session signs in fresh.
-  evictSession(req.session.userId);
-  rmSync(path.join(anyListStorageDir(req.session.userId), "credentials"), { force: true });
 
   // If an OAuth flow was pending, continue it
   if (req.session.oauthParams) {

@@ -1,6 +1,6 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import express from "express";
@@ -147,5 +147,22 @@ describe("POST /setup", () => {
     const deadline = Date.now() + 3000;
     while (standIn.openSockets() > 0 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 10));
     assert.equal(standIn.openSockets(), 0);
+  });
+
+  it("keeps the old credentials when the saved tokens can't be deleted", async () => {
+    db.upsertAnyListCredentials("user-a", { username: "old@example.com", password: "pw", defaultListName: null });
+    rmSync(credentialsFile, { recursive: true, force: true });
+    mkdirSync(credentialsFile, { recursive: true }); // a directory: deleting it as a file fails
+    try {
+      const res = await fetch(`${baseUrl}/setup`, {
+        method: "POST",
+        body: new URLSearchParams({ anylist_username: "new@example.com", anylist_password: "pw", default_list: "Groceries" }),
+        redirect: "manual",
+      });
+      assert.equal(res.status, 500);
+      assert.equal(db.getAnyListCredentials("user-a").username, "old@example.com");
+    } finally {
+      rmSync(credentialsFile, { recursive: true, force: true });
+    }
   });
 });
