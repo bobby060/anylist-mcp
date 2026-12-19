@@ -59,10 +59,11 @@ export async function startAnyListStandIn() {
   const server = http.createServer((req, res) => {
     const chunks = [];
     req.on('data', (chunk) => chunks.push(chunk));
-    req.on('end', () => {
+    req.on('end', async () => {
       const request = { url: req.url, body: Buffer.concat(chunks) };
       standIn.requests.push(request);
-      if (standIn.respond && standIn.respond(request, res)) return;
+      // respond may answer (true), pass (false), or hold the request and pass later.
+      if (standIn.respond && await standIn.respond(request, res)) return;
       if (req.url === '/auth/token') {
         const email = formPart(request.body, 'email').toString();
         standIn.tokensIssued++;

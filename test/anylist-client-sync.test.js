@@ -274,6 +274,30 @@ describe('AnyListClient against a stand-in AnyList', () => {
     });
   }
 
+  it('closes a sign-in still running when it disconnects', async () => {
+    const client = newClient();
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    const tokenAsked = new Promise((resolve) => {
+      standIn.respond = async (request) => {
+        if (request.url !== '/auth/token') return false;
+        standIn.respond = null;
+        resolve();
+        await held;
+        return false;
+      };
+    });
+
+    const signIn = client.login();
+    await tokenAsked;
+    const done = client.disconnect();
+    release();
+    await Promise.all([signIn, done]);
+
+    assert.equal(client.client, null);
+    await waitFor(() => standIn.openSockets() === 0);
+  });
+
   it('shares one sign-in between concurrent first calls', async () => {
     lists().splice(1);
     const tokensBefore = standIn.tokensIssued;

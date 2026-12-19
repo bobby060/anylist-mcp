@@ -829,6 +829,8 @@ class AnyListClient {
   }
 
   async disconnect() {
+    // A sign-in still running would install a live client after this returns.
+    if (this._signingIn) await this._signingIn.catch(() => {});
     if (this.client) {
       try {
         await this.client.teardown();
