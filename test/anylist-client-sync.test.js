@@ -4,6 +4,8 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { startAnyListStandIn } from './anylist-stand-in.js';
+import { createMockServer } from './tools/helpers.js';
+import { register as registerShopping } from '../src/tools/shopping.js';
 
 // anylist-js keeps its default files in the home directory.
 process.env.HOME = mkdtempSync(path.join(tmpdir(), 'anylist-mcp-home-'));
@@ -59,8 +61,8 @@ describe('AnyListClient against a stand-in AnyList', () => {
     lists().push({ identifier: 'costco', name: 'Costco', timestamp: 2, items: [] });
     await push(client, 'refresh-shopping-lists');
 
-    await client.connect('Costco');
-    assert.equal(client.targetList.name, 'Costco');
+    const list = await client.connect('Costco');
+    assert.equal(list.name, 'Costco');
     assert.deepEqual(client.getLists().map((l) => l.name), ['Groceries', 'Costco']);
   });
 
@@ -77,8 +79,8 @@ describe('AnyListClient against a stand-in AnyList', () => {
     };
     await push(client, 'refresh-shopping-lists');
 
-    await client.connect('Groceries');
-    assert.deepEqual(client.targetList.items.map((i) => i.name), ['Milk']);
+    const list = await client.connect('Groceries');
+    assert.deepEqual(list.items.map((i) => i.name), ['Milk']);
   });
 
   it('sets the store on an item added while another call re-syncs the list', async () => {
@@ -90,7 +92,7 @@ describe('AnyListClient against a stand-in AnyList', () => {
       stores: [{ identifier: 'costco', listId: 'groceries', name: 'Costco' }],
     }];
     const client = newClient();
-    await client.connect('Groceries');
+    const list = await client.connect('Groceries');
 
     // Hold the add on the wire while another call syncs the list without it.
     let release;
@@ -100,7 +102,7 @@ describe('AnyListClient against a stand-in AnyList', () => {
       return true;
     };
     try {
-      const adding = client.addItem('Milk', 1, null, 'other', 'Costco');
+      const adding = client.addItem(list, 'Milk', 1, null, 'other', 'Costco');
       await waitFor(() => release);
       await push(client, 'refresh-shopping-lists');
       await client.connect('Groceries');
@@ -126,6 +128,41 @@ describe('AnyListClient against a stand-in AnyList', () => {
       assert.equal(syncs.length, 1);
     } finally {
       standIn.closeSockets = false;
+    }
+  });
+
+  it('adds every item to its own list while another call uses a different list', async () => {
+    lists().splice(1);
+    lists()[0] = { ...lists()[0], timestamp: 5, items: [] };
+    lists().push({ identifier: 'costco', name: 'Costco', timestamp: 5, items: [] });
+    const client = newClient();
+    await client.connect('Groceries');
+    const { server, handlers } = createMockServer();
+    registerShopping(server, async () => client);
+
+    // Hold the first add on the wire while a call on another list runs.
+    const before = standIn.requests.length;
+    let release;
+    standIn.respond = (request, res) => {
+      if (request.url !== '/data/shopping-lists/update' || release) return false;
+      release = () => res.end('');
+      return true;
+    };
+    try {
+      const adding = handlers.shopping({ action: 'add_items', list_name: 'Groceries', items: ['Milk', 'Eggs'] });
+      await waitFor(() => release);
+      await handlers.shopping({ action: 'list_items', list_name: 'Costco' });
+      release();
+      const result = await adding;
+      assert.match(result.content[0].text, /Added 2 of 2 items to list "Groceries"/);
+    } finally {
+      standIn.respond = null;
+    }
+
+    const adds = standIn.requests.slice(before).filter((r) => r.url === '/data/shopping-lists/update');
+    assert.equal(adds.length, 2);
+    for (const add of adds) {
+      assert.ok(!add.body.toString('latin1').includes('costco'), 'an item went to Costco');
     }
   });
 

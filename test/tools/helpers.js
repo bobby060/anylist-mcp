@@ -26,7 +26,6 @@ export function createMockServer() {
 export class MockAnyListClient {
   constructor() {
     this.client = null;
-    this.targetList = null;
     this._connected = false;
     this.defaultListName = null;
     this._items = [];
@@ -43,7 +42,6 @@ export class MockAnyListClient {
 
   reset() {
     this.client = null;
-    this.targetList = null;
     this._connected = false;
     this._items = [];
     this._lists = [];
@@ -61,42 +59,41 @@ export class MockAnyListClient {
     const name = listName || process.env.ANYLIST_LIST_NAME || 'Test List';
     this._connected = true;
     const items = this._items;
-    this.targetList = {
+    this.client = {};
+    return {
       name,
       identifier: 'list-123',
       items,
+      stores: this._stores || [],
       getItemByName: (n) => items.find(i => i.name.toLowerCase() === n.toLowerCase()) || null,
     };
-    this.client = {};
-    return true;
   }
 
   getLists() { return this._lists; }
-  getStores() { return this._stores || []; }
 
-  async addItem(name, qty, notes, category, store = null) {
+  async addItem(list, name, qty, notes, category, store = null) {
     this._items.push({ name, quantity: qty, notes, category, store });
   }
 
-  async removeItem(name) {
+  async removeItem(list, name) {
     const idx = this._items.findIndex(i => i.name === name);
     if (idx === -1) throw new Error(`Item "${name}" not found in list, so can't check it`);
     this._items[idx].checked = true;
   }
 
-  async uncheckItem(name) {
+  async uncheckItem(list, name) {
     const idx = this._items.findIndex(i => i.name === name);
     if (idx === -1) throw new Error(`Item "${name}" not found in list, so can't uncheck it`);
     this._items[idx].checked = false;
   }
 
-  async deleteItem(name) {
+  async deleteItem(list, name) {
     const idx = this._items.findIndex(i => i.name === name);
     if (idx === -1) throw new Error(`Item "${name}" not found in list, so can't delete it`);
     this._items.splice(idx, 1);
   }
 
-  async getItems(includeChecked = false, includeNotes = false, includeStore = false) {
+  async getItems(list, includeChecked = false, includeNotes = false, includeStore = false) {
     let items = [...this._items];
     if (!includeChecked) items = items.filter(i => !i.checked);
     return items.map(i => ({
@@ -109,7 +106,7 @@ export class MockAnyListClient {
     }));
   }
 
-  async setItemStore(name, store) {
+  async setItemStore(list, name, store) {
     const item = this._items.find(i => i.name === name);
     if (!item) throw new Error(`Item "${name}" not found in list`);
     item.store = store || null;

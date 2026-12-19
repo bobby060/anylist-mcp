@@ -27,12 +27,12 @@ function buildDescription(stores) {
   return `${base}\n\nAvailable stores: ${storeList}`;
 }
 
-async function validateStoreName(client, storeName) {
+async function validateStoreName(list, storeName) {
   if (!storeName) return { valid: true, message: null };
-  const stores = client.getStores();
+  const stores = list.stores || [];
   const storeNames = stores.map(s => s.name.toLowerCase());
   if (!storeNames.includes(storeName.toLowerCase())) {
-    return { valid: false, message: `Store "${storeName}" not found in list "${client.targetList.name}". Available stores: ${storeNames.join(", ")}.
+    return { valid: false, message: `Store "${storeName}" not found in list "${list.name}". Available stores: ${storeNames.join(", ")}.
     Create a new store from the web application or mobile app, then try again.` };
   }
   return { valid: true, message: null };
@@ -41,18 +41,18 @@ async function validateStoreName(client, storeName) {
 export function register(server, getClient) {
   const { elicitListName, elicitItemChoice, elicitRequiredField } = createElicitationHelpers(server);
 
-  function findPartialMatches(client, itemName, wantChecked = false) {
-    const items = client.targetList.items || [];
+  function findPartialMatches(list, itemName, wantChecked = false) {
+    const items = list.items || [];
     const lower = itemName.toLowerCase();
     return items
       .filter(i => Boolean(i.checked) === wantChecked && i.name.toLowerCase().includes(lower))
       .map(i => i.name);
   }
 
-  async function resolveItemName(client, itemName) {
-    const exact = client.targetList.getItemByName(itemName);
+  async function resolveItemName(list, itemName) {
+    const exact = list.getItemByName(itemName);
     if (exact) return itemName;
-    const matches = findPartialMatches(client, itemName);
+    const matches = findPartialMatches(list, itemName);
     if (matches.length === 0) throw new Error(`Item "${itemName}" not found in list`);
     if (matches.length === 1) return matches[0];
     return await elicitItemChoice(itemName, matches);
@@ -60,10 +60,10 @@ export function register(server, getClient) {
 
   // Symmetric to resolveItemName, but resolves against checked-off items —
   // used by uncheck_item, which only makes sense on an already-checked item.
-  async function resolveCheckedItemName(client, itemName) {
-    const exact = client.targetList.getItemByName(itemName);
+  async function resolveCheckedItemName(list, itemName) {
+    const exact = list.getItemByName(itemName);
     if (exact && exact.checked) return itemName;
-    const matches = findPartialMatches(client, itemName, true);
+    const matches = findPartialMatches(list, itemName, true);
     if (matches.length === 0) throw new Error(`No checked-off item matching "${itemName}" found in list`);
     if (matches.length === 1) return matches[0];
     return await elicitItemChoice(itemName, matches);
@@ -105,8 +105,8 @@ export function register(server, getClient) {
       const client = await getClient();
       switch (action) {
         case "list_lists": {
-          await client.connect(list_name || null);
-          const stores = client.getStores();
+          const list = await client.connect(list_name || null);
+          const stores = list.stores || [];
           const sig = stores.map(s => s.name).join(',');
           if (sig !== lastStoreSignature) {
             lastStoreSignature = sig;
@@ -126,18 +126,18 @@ export function register(server, getClient) {
               resolvedListName = await elicitListName(lists);
             }
           }
-          await client.connect(resolvedListName);
-          const stores = client.getStores();
+          const list = await client.connect(resolvedListName);
+          const stores = list.stores || [];
           const sig = stores.map(s => s.name).join(',');
           if (sig !== lastStoreSignature) {
             lastStoreSignature = sig;
             registeredTool.update({ description: buildDescription(stores) });
           }
-          const items = await client.getItems(include_checked || false, include_notes || false);
+          const items = await client.getItems(list, include_checked || false, include_notes || false);
           if (items.length === 0) {
             return textResponse(include_checked
-              ? `List "${client.targetList.name}" is empty.`
-              : `No unchecked items on list "${client.targetList.name}".`);
+              ? `List "${list.name}" is empty.`
+              : `No unchecked items on list "${list.name}".`);
           }
           const itemsByCategory = {};
           items.forEach(item => {
@@ -156,24 +156,24 @@ export function register(server, getClient) {
             }).join("\n");
             return `**${category}**\n${categoryItems}`;
           }).join("\n\n");
-          return textResponse(`Shopping list "${client.targetList.name}" (${items.length} items):\n${itemList}`);
+          return textResponse(`Shopping list "${list.name}" (${items.length} items):\n${itemList}`);
         }
         case "add_item": {
           let itemName = name;
           if (!itemName) itemName = await elicitRequiredField("name", "What item would you like to add?");
-          await client.connect(list_name);
-          
-          const {valid, message} = await validateStoreName(client, params.store_name);
-          if (!valid)
-            return errorResponse(message); 
+          const list = await client.connect(list_name);
 
-          await client.addItem(itemName, quantity || 1, notes || null, params.category || "other", params.store_name || null);
-          return textResponse(`Successfully added "${itemName}" to list "${client.targetList.name}"`);
+          const {valid, message} = await validateStoreName(list, params.store_name);
+          if (!valid)
+            return errorResponse(message);
+
+          await client.addItem(list, itemName, quantity || 1, notes || null, params.category || "other", params.store_name || null);
+          return textResponse(`Successfully added "${itemName}" to list "${list.name}"`);
         }
         case "add_items": {
           const entries = params.items;
           if (!entries || entries.length === 0) throw new Error(`Action "add_items" requires a non-empty "items" array`);
-          await client.connect(list_name);
+          const list = await client.connect(list_name);
           const added = [];
           const failed = [];
           for (const entry of entries) {
@@ -182,15 +182,15 @@ export function register(server, getClient) {
               if (item.category && !valid_categories.includes(item.category)) {
                 throw new Error(`invalid category "${item.category}"`);
               }
-              const { valid, message } = await validateStoreName(client, item.store_name);
+              const { valid, message } = await validateStoreName(list, item.store_name);
               if (!valid) throw new Error(message);
-              await client.addItem(item.name, item.quantity || 1, item.notes || null, item.category || "other", item.store_name || null);
+              await client.addItem(list, item.name, item.quantity || 1, item.notes || null, item.category || "other", item.store_name || null);
               added.push(item.name);
             } catch (error) {
               failed.push(`${item.name}: ${error.message}`);
             }
           }
-          const summary = [`Added ${added.length} of ${entries.length} items to list "${client.targetList.name}":`];
+          const summary = [`Added ${added.length} of ${entries.length} items to list "${list.name}":`];
           added.forEach(n => summary.push(`  ✓ ${n}`));
           failed.forEach(f => summary.push(`  ✗ ${f}`));
           return failed.length > 0 ? errorResponse(summary.join("\n")) : textResponse(summary.join("\n"));
@@ -198,47 +198,47 @@ export function register(server, getClient) {
         case "check_item": {
           let itemName = name;
           if (!itemName) itemName = await elicitRequiredField("name", "What item would you like to check off?");
-          await client.connect(list_name);
-          const resolvedCheck = await resolveItemName(client, itemName);
-          await client.removeItem(resolvedCheck);
-          return textResponse(`Successfully checked off "${resolvedCheck}" from list "${client.targetList.name}"`);
+          const list = await client.connect(list_name);
+          const resolvedCheck = await resolveItemName(list, itemName);
+          await client.removeItem(list, resolvedCheck);
+          return textResponse(`Successfully checked off "${resolvedCheck}" from list "${list.name}"`);
         }
         case "uncheck_item": {
           let itemName = name;
           if (!itemName) itemName = await elicitRequiredField("name", "What item would you like to uncheck?");
-          await client.connect(list_name);
-          const resolvedUncheck = await resolveCheckedItemName(client, itemName);
-          await client.uncheckItem(resolvedUncheck);
-          return textResponse(`Successfully unchecked "${resolvedUncheck}" on list "${client.targetList.name}"`);
+          const list = await client.connect(list_name);
+          const resolvedUncheck = await resolveCheckedItemName(list, itemName);
+          await client.uncheckItem(list, resolvedUncheck);
+          return textResponse(`Successfully unchecked "${resolvedUncheck}" on list "${list.name}"`);
         }
         case "delete_item": {
           let itemName = name;
           if (!itemName) itemName = await elicitRequiredField("name", "What item would you like to delete?");
-          await client.connect(list_name);
-          const resolvedDelete = await resolveItemName(client, itemName);
-          await client.deleteItem(resolvedDelete);
-          return textResponse(`Successfully deleted "${resolvedDelete}" from list "${client.targetList.name}"`);
+          const list = await client.connect(list_name);
+          const resolvedDelete = await resolveItemName(list, itemName);
+          await client.deleteItem(list, resolvedDelete);
+          return textResponse(`Successfully deleted "${resolvedDelete}" from list "${list.name}"`);
         }
         case "get_favorites": {
-          await client.connect(list_name || null);
-          const items = await client.getFavoriteItems(list_name);
-          if (items.length === 0) return textResponse(`No favorite items for list "${client.targetList.name}".`);
-          const list = items.map(i => `- ${i.name}${i.details ? ` [${i.details}]` : ''}`).join('\n');
-          return textResponse(`Favorite items for "${client.targetList.name}" (${items.length}):\n${list}`);
+          const list = await client.connect(list_name || null);
+          const items = await client.getFavoriteItems(list);
+          if (items.length === 0) return textResponse(`No favorite items for list "${list.name}".`);
+          const lines = items.map(i => `- ${i.name}${i.details ? ` [${i.details}]` : ''}`).join('\n');
+          return textResponse(`Favorite items for "${list.name}" (${items.length}):\n${lines}`);
         }
         case "get_recents": {
-          await client.connect(list_name || null);
-          const items = await client.getRecentItems(list_name);
-          if (items.length === 0) return textResponse(`No recent items for list "${client.targetList.name}".`);
-          const list = items.map(i => `- ${i.name}${i.details ? ` [${i.details}]` : ''}`).join('\n');
-          return textResponse(`Recent items for "${client.targetList.name}" (${items.length}):\n${list}`);
+          const list = await client.connect(list_name || null);
+          const items = await client.getRecentItems(list);
+          if (items.length === 0) return textResponse(`No recent items for list "${list.name}".`);
+          const lines = items.map(i => `- ${i.name}${i.details ? ` [${i.details}]` : ''}`).join('\n');
+          return textResponse(`Recent items for "${list.name}" (${items.length}):\n${lines}`);
         }
         case "list_stores": {
-          await client.connect(list_name || null);
-          const stores = client.getStores();
-          if (stores.length === 0) return textResponse(`No stores found for list "${client.targetList.name}".`);
-          const list = stores.map(s => `- ${s.name}`).join('\n');
-          return textResponse(`Stores for "${client.targetList.name}" (${stores.length}):\n${list}`);
+          const list = await client.connect(list_name || null);
+          const stores = list.stores || [];
+          if (stores.length === 0) return textResponse(`No stores found for list "${list.name}".`);
+          const lines = stores.map(s => `- ${s.name}`).join('\n');
+          return textResponse(`Stores for "${list.name}" (${stores.length}):\n${lines}`);
         }
       }
     } catch (error) {

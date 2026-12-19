@@ -11,7 +11,6 @@ class AnyListClient {
    */
   constructor({ username, password, defaultListName, storageDir } = {}) {
     this.client = null;
-    this.targetList = null;
     this._username = username || null;
     this._password = password || null;
     this.defaultListName = defaultListName || null;
@@ -45,19 +44,20 @@ class AnyListClient {
         await this.client.getLists();
       }
 
-      // Find the target list
+      // Find the target list. It is returned, not kept: calls running at the
+      // same time may each use a different list.
       console.error(`Looking for list: "${targetListName}"`);
-      this.targetList = this.client.getListByName(targetListName);
+      const list = this.client.getListByName(targetListName);
 
-      if (!this.targetList) {
+      if (!list) {
         const error = new Error(`List "${targetListName}" not found. Available lists: ${this.getAvailableListNames().join(', ')}`);
         console.error(error.message);
         throw error;
       }
 
-      console.error(`Connected to list: "${this.targetList.name}"`);
+      console.error(`Connected to list: "${list.name}"`);
 
-      return true;
+      return list;
 
     } catch (error) {
       const wrappedError = new Error(`Failed to connect to AnyList: ${error.message}`);
@@ -135,16 +135,7 @@ class AnyListClient {
   // op (see Item.assignToCustomCategory), which is unsafe until Item._encode
   // round-trips recipeId / rawIngredient / prices / photoIds. Workaround for
   // callers: delete the item and re-add it with the new quantity.
-  async addItem(itemName, quantity = 1, notes = null, category = "other", store = null) {
-    if (!this.targetList) {
-      const error = new Error('Not connected to any list. Call connect() first.');
-      console.error(error.message);
-      throw error;
-    }
-
-    // A call running alongside may connect() and replace targetList with a
-    // freshly synced copy that doesn't have this item yet; keep this one.
-    const list = this.targetList;
+  async addItem(list, itemName, quantity = 1, notes = null, category = "other", store = null) {
     try {
       // First, check if item already exists
       const existingItem = list.getItemByName(itemName);
@@ -209,15 +200,9 @@ class AnyListClient {
     }
   }
 
-  async deleteItem(itemName) {
-    if (!this.targetList) {
-      const error = new Error('Not connected to any list. Call connect() first.');
-      console.error(error.message);
-      throw error;
-    }
-
+  async deleteItem(list, itemName) {
     try {
-      const existingItem = this.targetList.getItemByName(itemName);
+      const existingItem = list.getItemByName(itemName);
 
       if (!existingItem) {
         const error = new Error(`Item "${itemName}" not found in list, so can't delete it`);
@@ -225,7 +210,7 @@ class AnyListClient {
         throw error;
       }
 
-      await this.targetList.removeItem(existingItem);
+      await list.removeItem(existingItem);
       console.error(`Deleted item: ${existingItem.name}`);
 
     } catch (error) {
@@ -235,16 +220,10 @@ class AnyListClient {
     }
   }
 
-  async removeItem(itemName) {
-    if (!this.targetList) {
-      const error = new Error('Not connected to any list. Call connect() first.');
-      console.error(error.message);
-      throw error;
-    }
-
+  async removeItem(list, itemName) {
     try {
       // Find the item by name
-      const existingItem = this.targetList.getItemByName(itemName);
+      const existingItem = list.getItemByName(itemName);
 
       if (!existingItem) {
         const error = new Error(`Item "${itemName}" not found in list, so can't check it`);
@@ -267,15 +246,9 @@ class AnyListClient {
     }
   }
 
-  async uncheckItem(itemName) {
-    if (!this.targetList) {
-      const error = new Error('Not connected to any list. Call connect() first.');
-      console.error(error.message);
-      throw error;
-    }
-
+  async uncheckItem(list, itemName) {
     try {
-      const existingItem = this.targetList.getItemByName(itemName);
+      const existingItem = list.getItemByName(itemName);
 
       if (!existingItem) {
         const error = new Error(`Item "${itemName}" not found in list, so can't uncheck it`);
@@ -298,16 +271,10 @@ class AnyListClient {
     }
   }
 
-  async getItems(includeChecked = false, includeNotes = false) {
-    if (!this.targetList) {
-      const error = new Error('Not connected to any list. Call connect() first.');
-      console.error(error.message);
-      throw error;
-    }
-
+  async getItems(list, includeChecked = false, includeNotes = false) {
     try {
       // Get all items from the list
-      const items = this.targetList.items || [];
+      const items = list.items || [];
 
       // Filter based on checked status
       const filteredItems = includeChecked
@@ -325,7 +292,7 @@ class AnyListClient {
         if (includeNotes && item.details) {
           result.note = item.details;
         }
-        const store = (this.targetList.stores || []).find(s => s.identifier === item.storeIds[0]);
+        const store = (list.stores || []).find(s => s.identifier === item.storeIds[0]);
         result.store = store ? store.name : null;
         
         return result;
@@ -361,22 +328,12 @@ class AnyListClient {
 
   // ===== STORES =====
 
-  getStores() {
-    if (!this.targetList) {
-      throw new Error('Not connected to any list. Call connect() first.');
-    }
-    return this.targetList.stores || [];
-  }
-
-  async setItemStore(itemName, storeName) {
-    if (!this.targetList) {
-      throw new Error('Not connected to any list. Call connect() first.');
-    }
-    const item = this.targetList.getItemByName(itemName);
+  async setItemStore(list, itemName, storeName) {
+    const item = list.getItemByName(itemName);
     if (!item) {
       throw new Error(`Item "${itemName}" not found in list`);
     }
-    await this._setStore(this.targetList, item, storeName);
+    await this._setStore(list, item, storeName);
   }
 
   async _setStore(list, item, storeName) {
@@ -392,12 +349,9 @@ class AnyListClient {
     await item.setStores(storeIds);
   }
 
-  async createStore(storeName) {
-    if (!this.targetList) {
-      throw new Error('Not connected to any list. Call connect() first.');
-    }
+  async createStore(list, storeName) {
     try {
-      const store = await this.targetList.createStore(storeName);
+      const store = await list.createStore(storeName);
       console.error(`Created store: ${store.name}`);
       return store;
     } catch (error) {
@@ -405,16 +359,13 @@ class AnyListClient {
     }
   }
 
-  async deleteStore(storeName) {
-    if (!this.targetList) {
-      throw new Error('Not connected to any list. Call connect() first.');
-    }
-    const store = this.targetList.findStoreByName(storeName);
+  async deleteStore(list, storeName) {
+    const store = list.findStoreByName(storeName);
     if (!store) {
       throw new Error(`Store "${storeName}" not found`);
     }
     try {
-      await this.targetList.deleteStore(store.identifier);
+      await list.deleteStore(store.identifier);
       console.error(`Deleted store: ${storeName}`);
     } catch (error) {
       throw new Error(`Failed to delete store "${storeName}": ${error.message}`);
@@ -776,13 +727,9 @@ class AnyListClient {
 
   // ===== FAVORITES & RECENTS =====
 
-  async getFavoriteItems(listName) {
-    if (!this.client) {
-      throw new Error('Not connected. Call connect() first.');
-    }
+  async getFavoriteItems(list) {
     try {
-      await this.connect(listName);
-      const favList = this.client.getFavoriteItemsByListId(this.targetList.identifier);
+      const favList = this.client.getFavoriteItemsByListId(list.identifier);
       if (!favList || !favList.items) {
         return [];
       }
@@ -795,13 +742,9 @@ class AnyListClient {
     }
   }
 
-  async getRecentItems(listName) {
-    if (!this.client) {
-      throw new Error('Not connected. Call connect() first.');
-    }
+  async getRecentItems(list) {
     try {
-      await this.connect(listName);
-      const items = this.client.getRecentItemsByListId(this.targetList.identifier);
+      const items = this.client.getRecentItemsByListId(list.identifier);
       if (!items) {
         return [];
       }
@@ -890,7 +833,6 @@ class AnyListClient {
       }
     }
     this.client = null;
-    this.targetList = null;
   }
 }
 
