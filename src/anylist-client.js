@@ -93,6 +93,11 @@ class AnyListClient {
   // own AnyList client, websocket and writer of the saved files, and only the
   // last would be kept.
   _authenticate(username, password) {
+    // A call can hold this client past its eviction, e.g. while it asks the
+    // user something. Signing in then would open a websocket nothing closes.
+    if (this._disconnected) {
+      return Promise.reject(new Error('This AnyList session was disconnected'));
+    }
     if (!this._signingIn) {
       this._signingIn = this._signIn(username, password).finally(() => {
         this._signingIn = null;
@@ -160,7 +165,7 @@ class AnyListClient {
           }
 
           console.error(`Unchecked existing item: ${existingItem.name}`);
-          existingItem.save();
+          await existingItem.save();
         } else {
 
           // Item already exists and is unchecked, no action needed
@@ -171,7 +176,7 @@ class AnyListClient {
           }
           // Category not used if item already has a category
 
-          existingItem.save();
+          await existingItem.save();
         }
       } else {
         // Item doesn't exist, create new one
@@ -829,6 +834,7 @@ class AnyListClient {
   }
 
   async disconnect() {
+    this._disconnected = true;
     // A sign-in still running would install a live client after this returns.
     if (this._signingIn) await this._signingIn.catch(() => {});
     if (this.client) {

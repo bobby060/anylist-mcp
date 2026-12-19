@@ -274,6 +274,39 @@ describe('AnyListClient against a stand-in AnyList', () => {
     });
   }
 
+  it('signs in no more once disconnected', async () => {
+    const client = newClient();
+    await client.login();
+    await client.disconnect();
+    const socketsBefore = standIn.sockets.length;
+
+    // A call that held this client across its eviction, e.g. while it asked the user something.
+    await assert.rejects(client.login(), /disconnected/);
+    await assert.rejects(client.connect('Groceries'), /disconnected/);
+    assert.equal(standIn.sockets.length, socketsBefore);
+  });
+
+  for (const checked of [false, true]) {
+    it(`reports a failed save of an existing ${checked ? 'checked' : 'unchecked'} item`, async () => {
+      lists().splice(1);
+      lists()[0].items = [{ identifier: 'milk', listId: 'groceries', name: 'Milk', checked }];
+      const client = newClient();
+      const list = await client.connect('Groceries');
+      standIn.respond = (request, res) => {
+        if (request.url !== '/data/shopping-lists/update') return false;
+        res.statusCode = 500;
+        res.end();
+        return true;
+      };
+      try {
+        await assert.rejects(client.addItem(list, 'Milk', 2), /Failed to add item "Milk"/);
+      } finally {
+        standIn.respond = null;
+        lists()[0].items = [];
+      }
+    });
+  }
+
   it('closes a sign-in still running when it disconnects', async () => {
     const client = newClient();
     let release;
