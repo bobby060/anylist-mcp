@@ -39,11 +39,11 @@ class AnyListClient {
       // Create AnyList client if not already authenticated
       if (!this.client) {
         await this._authenticate(username, password);
+      } else {
+        // Rebuild lists on every later call: AnyList's websocket pushes only
+        // mark anylist-js's copy stale, and this downloads only what changed.
+        await this.client.getLists();
       }
-
-      // Rebuild lists on every call: AnyList's websocket pushes only mark
-      // anylist-js's copy stale, and this downloads only what changed.
-      await this.client.getLists();
 
       // Find the target list
       console.error(`Looking for list: "${targetListName}"`);
@@ -104,7 +104,13 @@ class AnyListClient {
     await client.login();
     console.error('Successfully authenticated with AnyList');
 
-    await client.getLists();
+    try {
+      await client.getLists();
+    } catch (error) {
+      // login() opened a websocket; nothing else holds this client to close it.
+      client.teardown();
+      throw error;
+    }
     this.client = client;
   }
 

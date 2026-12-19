@@ -14,6 +14,7 @@ process.env.HOME = mkdtempSync(path.join(tmpdir(), "anylist-mcp-home-"));
 process.env.SERVER_SECRET_KEY = "00".repeat(32);
 const db = await import("../src/http/db.js");
 const { verifyCredentials, default: onboardingRouter } = await import("../src/http/onboarding.js");
+const { getOrCreateSession, evictSession } = await import("../src/http/session-manager.js");
 
 // Minimal stand-in for AnyListClient: login() succeeds or throws like the real one,
 // connect() resolves the list or throws "not found".
@@ -106,10 +107,45 @@ describe("POST /setup", () => {
 
     assert.equal(res.headers.get("location"), "/setup?saved=1");
     assert.equal(db.getAnyListCredentials("user-a").username, "new@example.com");
+    // The old account's tokens are gone; the next session signs in to the new one.
+    assert.equal(existsSync(credentialsFile), false);
+    const client = await getOrCreateSession("user-a");
+    await client.login();
     assert.equal(subject(tokens().accessToken), "uid-new@example.com");
+    evictSession("user-a");
     const deadline = Date.now() + 3000;
     while (standIn.openSockets() > 0 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 10));
     assert.equal(standIn.openSockets(), 0);
     assert.equal(existsSync(path.join(process.env.HOME, ".anylist_credentials")), false);
+  });
+
+  it("leaves the user's saved tokens alone when the check fails after signing in", async () => {
+    db.upsertAnyListCredentials("user-a", { username: "old@example.com", password: "pw", defaultListName: null });
+    mkdirSync(storageDir, { recursive: true });
+    const old = new AnyList({ email: "old@example.com", password: "pw" });
+    writeFileSync(credentialsFile, old._encryptCredentials({ clientId: "old", accessToken: "x.eyJzdWIiOiJvbGQifQ.x", refreshToken: "old" }, "pw"));
+    // Sign-in works; reading the account fails.
+    standIn.respond = (request, res) => {
+      if (request.url !== "/data/user-data/get") return false;
+      res.statusCode = 500;
+      res.end();
+      return true;
+    };
+    try {
+      const res = await fetch(`${baseUrl}/setup`, {
+        method: "POST",
+        body: new URLSearchParams({ anylist_username: "new@example.com", anylist_password: "pw", default_list: "Groceries" }),
+        redirect: "manual",
+      });
+      assert.equal(res.headers.get("location"), "/setup");
+    } finally {
+      standIn.respond = null;
+    }
+
+    assert.equal(db.getAnyListCredentials("user-a").username, "old@example.com");
+    assert.equal(subject(tokens().accessToken), "old");
+    const deadline = Date.now() + 3000;
+    while (standIn.openSockets() > 0 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(standIn.openSockets(), 0);
   });
 });

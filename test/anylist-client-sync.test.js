@@ -115,6 +115,20 @@ describe('AnyListClient against a stand-in AnyList', () => {
     assert.ok(updates.at(-1).body.toString('latin1').includes('add-list-item-store-id'));
   });
 
+  it('syncs once on the first call while the websocket is down', async () => {
+    lists().splice(1);
+    standIn.closeSockets = true;
+    try {
+      const client = newClient();
+      const before = standIn.requests.length;
+      await client.connect('Groceries');
+      const syncs = standIn.requests.slice(before).filter((r) => r.url === '/data/user-data/get');
+      assert.equal(syncs.length, 1);
+    } finally {
+      standIn.closeSockets = false;
+    }
+  });
+
   it('keeps its AnyList tokens and account copy in its storage directory', async () => {
     lists().splice(1);
     const client = newClient();

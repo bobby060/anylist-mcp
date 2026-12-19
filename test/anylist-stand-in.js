@@ -50,6 +50,7 @@ export async function startAnyListStandIn() {
       },
     },
     respond: null,
+    closeSockets: false,
     openSockets() {
       return this.sockets.filter((s) => s.readyState === WS.OPEN).length;
     },
@@ -81,6 +82,7 @@ export async function startAnyListStandIn() {
   const wss = new WS.Server({ server });
   wss.on('connection', (socket) => {
     standIn.sockets.push(socket);
+    if (standIn.closeSockets) socket.close(); // the websocket is down
     socket.on('message', (data) => socket.send(data.toString())); // answer heartbeats
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
