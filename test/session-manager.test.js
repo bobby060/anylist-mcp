@@ -1,6 +1,6 @@
 import { describe, it, before, after, mock } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "fs";
+import { existsSync, mkdtempSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import path from "path";
 
@@ -26,6 +26,15 @@ describe("session-manager", () => {
   after(() => {
     mock.timers.reset();
     rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  it("keeps each user's AnyList files on the data volume", async () => {
+    const userId = newUser();
+    const client = await getOrCreateSession(userId);
+    const dir = path.join(dataDir, "anylist", userId);
+    assert.equal(client._storageDir, dir);
+    assert.ok(existsSync(dir));
+    evictSession(userId);
   });
 
   it("evictSession disconnects the client and the next call gets a new one", async () => {

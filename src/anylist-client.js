@@ -1,18 +1,21 @@
+import path from 'node:path';
 import AnyList from '../anylist-js/lib/index.js';
 import { normalizeRecipe } from './recipe-normalizer.js';
 
 class AnyListClient {
   /**
-   * @param {{ username?: string, password?: string, defaultListName?: string }} [credentials]
+   * @param {{ username?: string, password?: string, defaultListName?: string, storageDir?: string }} [credentials]
    *   Optional credentials. Falls back to ANYLIST_USERNAME / ANYLIST_PASSWORD / ANYLIST_LIST_NAME
-   *   environment variables when not provided (stdio mode).
+   *   environment variables when not provided (stdio mode). storageDir holds this client's
+   *   AnyList tokens and saved account; without it anylist-js uses files in the home directory.
    */
-  constructor({ username, password, defaultListName } = {}) {
+  constructor({ username, password, defaultListName, storageDir } = {}) {
     this.client = null;
     this.targetList = null;
     this._username = username || null;
     this._password = password || null;
     this.defaultListName = defaultListName || null;
+    this._storageDir = storageDir || null;
   }
 
   async connect(listName = null) {
@@ -32,16 +35,15 @@ class AnyListClient {
       throw error;
     }
 
-    // If already connected to the same list, skip reconnection
-    if (this.client && this.targetList && this.targetList.name === targetListName) {
-      return true;
-    }
-
     try {
       // Create AnyList client if not already authenticated
       if (!this.client) {
         await this._authenticate(username, password);
       }
+
+      // Rebuild lists on every call: AnyList's websocket pushes only mark
+      // anylist-js's copy stale, and this downloads only what changed.
+      await this.client.getLists();
 
       // Find the target list
       console.error(`Looking for list: "${targetListName}"`);
@@ -90,7 +92,11 @@ class AnyListClient {
   async _authenticate(username, password) {
     const client = new AnyList({
       email: username,
-      password: password
+      password: password,
+      ...(this._storageDir && {
+        credentialsFile: path.join(this._storageDir, 'credentials'),
+        userDataFile: path.join(this._storageDir, 'user-data.json'),
+      }),
     });
 
     // Authenticate
@@ -407,8 +413,8 @@ class AnyListClient {
       throw new Error('Not connected. Call connect() first.');
     }
     try {
-      // User-facing read — force a real fetch so changes made outside this
-      // server process (the AnyList app, another session) are reflected.
+      // refreshCache=true syncs only when a websocket push or a write marked
+      // the account data stale, and then downloads only what changed.
       const recipes = await this.client.getRecipes(true);
       let results = recipes.map(r => ({
         identifier: r.identifier,
@@ -438,7 +444,6 @@ class AnyListClient {
       throw new Error('Not connected. Call connect() first.');
     }
     try {
-      // User-facing read — force a real fetch, same reasoning as getRecipes().
       const recipes = await this.client.getRecipes(true);
       const recipe = recipes.find(r => r.name && r.name.toLowerCase() === recipeName.toLowerCase());
       if (!recipe) {
@@ -685,7 +690,6 @@ class AnyListClient {
       throw new Error('Not connected. Call connect() first.');
     }
     try {
-      // User-facing read — force a real fetch, same reasoning as getRecipes().
       const events = await this.client.getMealPlanningCalendarEvents(true);
       return events.map(e => ({
         identifier: e.identifier,
@@ -707,7 +711,6 @@ class AnyListClient {
       throw new Error('Not connected. Call connect() first.');
     }
     try {
-      // User-facing read — force a real fetch, same reasoning as getRecipes().
       await this.client.getMealPlanningCalendarEvents(true);
       return (this.client.mealPlanningCalendarEventLabels || []).map(l => ({
         identifier: l.identifier,
@@ -803,11 +806,9 @@ class AnyListClient {
       throw new Error('Not connected. Call connect() first.');
     }
     try {
-      // User-facing read — force a real fetch. Both getRecipeCollections()
-      // and getRecipes() draw from the same data/user-data/get response, so
-      // invalidate the recipe cache rather than force-fetching it a second
-      // time: it re-derives from the blob this call just fetched, for free,
-      // instead of a stale array left over from an earlier, unrelated call.
+      // Both draw from the account copy this call just synced. Clearing the
+      // recipe cache makes getRecipes() rebuild from that copy, with no
+      // request, instead of returning an array from an earlier call.
       const collections = await this.client.getRecipeCollections(true);
       this.client.recipes = null;
       const recipes = await this.client.getRecipes();

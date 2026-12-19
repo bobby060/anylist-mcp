@@ -1,0 +1,88 @@
+import { describe, it, before, after, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { startAnyListStandIn } from './anylist-stand-in.js';
+
+// anylist-js keeps its default files in the home directory.
+process.env.HOME = mkdtempSync(path.join(tmpdir(), 'anylist-mcp-home-'));
+const { default: AnyListClient } = await import('../src/anylist-client.js');
+
+const waitFor = async (condition) => {
+  const deadline = Date.now() + 3000;
+  while (!condition()) {
+    if (Date.now() > deadline) throw new Error('timed out');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+};
+
+describe('AnyListClient against a stand-in AnyList', () => {
+  let standIn;
+  before(async () => { standIn = await startAnyListStandIn(); });
+  after(() => standIn.close());
+
+  const clients = [];
+  afterEach(async () => {
+    await Promise.all(clients.splice(0).map((c) => c.disconnect()));
+  });
+
+  const lists = () => standIn.userData.shoppingListsResponse.newLists;
+
+  // AnyList tells the client over the websocket that the account changed.
+  const push = async (client, message) => {
+    await waitFor(() => standIn.openSockets() > 0);
+    for (const socket of standIn.sockets) socket.send(message);
+    await waitFor(() => client.client._userDataStale);
+  };
+
+  const newClient = () => {
+    const client = new AnyListClient({
+      username: 'a@example.com',
+      password: 'pw',
+      storageDir: mkdtempSync(path.join(tmpdir(), 'anylist-client-test-')),
+    });
+    clients.push(client);
+    return client;
+  };
+
+  it('finds a list created after sign-in once AnyList pushes the change', async () => {
+    lists().splice(1);
+    const client = newClient();
+    await client.connect('Groceries');
+
+    lists().push({ identifier: 'costco', name: 'Costco', timestamp: 2, items: [] });
+    await push(client, 'refresh-shopping-lists');
+
+    await client.connect('Costco');
+    assert.equal(client.targetList.name, 'Costco');
+    assert.deepEqual(client.getLists().map((l) => l.name), ['Groceries', 'Costco']);
+  });
+
+  it('shows items added to the selected list after a push', async () => {
+    lists().splice(1);
+    lists()[0].items = [];
+    const client = newClient();
+    await client.connect('Groceries');
+
+    lists()[0] = {
+      ...lists()[0],
+      timestamp: 3,
+      items: [{ identifier: 'milk', listId: 'groceries', name: 'Milk', checked: false }],
+    };
+    await push(client, 'refresh-shopping-lists');
+
+    await client.connect('Groceries');
+    assert.deepEqual(client.targetList.items.map((i) => i.name), ['Milk']);
+  });
+
+  it('keeps its AnyList tokens and account copy in its storage directory', async () => {
+    lists().splice(1);
+    const client = newClient();
+    await client.connect('Groceries');
+
+    assert.ok(existsSync(path.join(client._storageDir, 'credentials')));
+    assert.ok(existsSync(path.join(client._storageDir, 'user-data.json')));
+    assert.ok(!existsSync(path.join(process.env.HOME, '.anylist_user_data.json')));
+  });
+});
