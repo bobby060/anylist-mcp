@@ -1,6 +1,6 @@
 import { describe, it, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { startAnyListStandIn } from './anylist-stand-in.js';
@@ -20,11 +20,16 @@ const waitFor = async (condition) => {
 describe('AnyListClient against a stand-in AnyList', () => {
   let standIn;
   before(async () => { standIn = await startAnyListStandIn(); });
-  after(() => standIn.close());
+  after(async () => {
+    await standIn.close();
+    rmSync(process.env.HOME, { recursive: true, force: true });
+  });
 
   const clients = [];
   afterEach(async () => {
-    await Promise.all(clients.splice(0).map((c) => c.disconnect()));
+    const done = clients.splice(0);
+    await Promise.all(done.map((c) => c.disconnect()));
+    for (const c of done) rmSync(c._storageDir, { recursive: true, force: true });
   });
 
   const lists = () => standIn.userData.shoppingListsResponse.newLists;

@@ -1,7 +1,9 @@
 import { Router } from "express";
+import { rmSync } from "node:fs";
+import path from "node:path";
 import AnyListClient from "../anylist-client.js";
 import { upsertAnyListCredentials, getAnyListCredentials } from "./db.js";
-import { evictSession } from "./session-manager.js";
+import { anyListStorageDir, evictSession } from "./session-manager.js";
 import { basePath } from "./auth/oauth.js";
 
 const router = Router();
@@ -30,11 +32,18 @@ router.post("/setup", async (req, res) => {
     return res.redirect(`${basePath()}/setup`);
   }
 
-  // Test the credentials before saving
+  // Test the credentials before saving. The check signs in from scratch in
+  // the user's own storage: tokens saved there may be for the account being
+  // replaced (anylist-js keys them by password only), and the session that
+  // wrote them is closed first.
+  evictSession(req.session.userId);
+  const storageDir = anyListStorageDir(req.session.userId);
+  rmSync(path.join(storageDir, "credentials"), { force: true });
   const testClient = new AnyListClient({
     username: anylist_username,
     password: anylist_password,
     defaultListName: default_list || null,
+    storageDir,
   });
 
   const verifyError = await verifyCredentials(testClient, default_list);
@@ -62,7 +71,8 @@ router.post("/setup", async (req, res) => {
 /**
  * Log in to AnyList with the submitted credentials (always), then check the
  * default list if one was given. A default list that doesn't exist is allowed
- * once login has succeeded. Returns an error message, or null on success.
+ * once login has succeeded. Closes the client. Returns an error message, or
+ * null on success.
  */
 export async function verifyCredentials(client, defaultList) {
   try {
@@ -72,6 +82,8 @@ export async function verifyCredentials(client, defaultList) {
   } catch (err) {
     if (client.client && err.message.includes("not found")) return null;
     return `Could not connect to AnyList: ${err.message}`;
+  } finally {
+    await client.disconnect();
   }
 }
 
