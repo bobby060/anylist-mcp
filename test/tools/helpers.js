@@ -69,6 +69,12 @@ export class MockAnyListClient {
     };
   }
 
+  async login() {
+    this._connected = true;
+    this.client = {};
+    return true;
+  }
+
   getLists() { return this._lists; }
 
   async addItem(list, name, qty, notes, category, store = null) {

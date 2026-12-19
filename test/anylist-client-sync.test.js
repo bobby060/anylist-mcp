@@ -6,6 +6,9 @@ import path from 'node:path';
 import { startAnyListStandIn } from './anylist-stand-in.js';
 import { createMockServer } from './tools/helpers.js';
 import { register as registerShopping } from '../src/tools/shopping.js';
+import { register as registerRecipes } from '../src/tools/recipes.js';
+import { register as registerMealPlan } from '../src/tools/meal-plan.js';
+import { register as registerCollections } from '../src/tools/recipe-collections.js';
 
 // anylist-js keeps its default files in the home directory.
 process.env.HOME = mkdtempSync(path.join(tmpdir(), 'anylist-mcp-home-'));
@@ -165,6 +168,111 @@ describe('AnyListClient against a stand-in AnyList', () => {
       assert.ok(!add.body.toString('latin1').includes('costco'), 'an item went to Costco');
     }
   });
+
+  for (const [tool, call] of [
+    ['recipes', (h) => h.recipes({ action: 'list' })],
+    ['recipe_collections', (h) => h.recipe_collections({ action: 'list' })],
+  ]) it(`syncs once per ${tool} list while the websocket is down`, async () => {
+    lists().splice(1);
+    standIn.closeSockets = true;
+    try {
+      const client = new AnyListClient({
+        username: 'a@example.com',
+        password: 'pw',
+        storageDir: mkdtempSync(path.join(tmpdir(), 'anylist-client-test-')),
+      });
+      clients.push(client);
+      const { server, handlers } = createMockServer();
+      registerRecipes(server, async () => client);
+      registerCollections(server, async () => client);
+      // No default list: the recipes tool doesn't need one.
+      const syncsDuring = async (fn) => {
+        const before = standIn.requests.length;
+        const result = await fn();
+        assert.ok(!result.isError, result.content[0].text);
+        return standIn.requests.slice(before).filter((r) => r.url === '/data/user-data/get').length;
+      };
+
+      assert.equal(await syncsDuring(() => call(handlers)), 1);
+      assert.equal(await syncsDuring(() => call(handlers)), 1);
+    } finally {
+      standIn.closeSockets = false;
+    }
+  });
+
+  // A client restarted from its saved copy of the account, then a change made
+  // elsewhere: each write must find what it acts on in AnyList's data, not in
+  // the saved copy.
+  const afterRestart = [
+    {
+      name: 'deletes a recipe added elsewhere',
+      change: (data) => { data.recipeDataResponse.recipes = [{ identifier: 'soup', name: 'Soup' }]; },
+      call: (h) => h.recipes({ action: 'delete', name: 'Soup' }),
+    },
+    {
+      name: 'updates a recipe added elsewhere',
+      change: (data) => { data.recipeDataResponse.recipes = [{ identifier: 'soup', name: 'Soup' }]; },
+      call: (h) => h.recipes({ action: 'update', name: 'Soup', note: 'More salt' }),
+    },
+    {
+      name: 'deletes a meal plan event added elsewhere',
+      change: (data) => {
+        data.mealPlanningCalendarResponse = {
+          calendarId: 'calendar',
+          responseVersion: 1,
+          isFullSync: true,
+          events: [{ identifier: 'dinner', calendarId: 'calendar', title: 'Dinner', date: '2099-01-01' }],
+        };
+      },
+      call: (h) => h.meal_plan({ action: 'delete_event', event_id: 'dinner' }),
+    },
+    {
+      name: 'deletes a collection added elsewhere',
+      change: (data) => { data.recipeDataResponse.recipeCollections = [{ identifier: 'dinners', name: 'Dinners', recipeIds: [] }]; },
+      call: (h) => h.recipe_collections({ action: 'delete', name: 'Dinners' }),
+    },
+    {
+      name: 'puts a recipe added elsewhere in a new collection',
+      change: (data) => { data.recipeDataResponse.recipes = [{ identifier: 'soup', name: 'Soup' }]; },
+      call: (h) => h.recipe_collections({ action: 'create', name: 'Soups', recipe_names: ['Soup'] }),
+      saves: 'soup',
+    },
+  ];
+
+  for (const c of afterRestart) {
+    it(`after a restart, ${c.name}`, async () => {
+      lists().splice(1);
+      const initial = structuredClone(standIn.userData);
+      const storageDir = mkdtempSync(path.join(tmpdir(), 'anylist-client-test-'));
+      const make = () => {
+        const client = new AnyListClient({ username: 'a@example.com', password: 'pw', defaultListName: 'Groceries', storageDir });
+        clients.push(client);
+        return client;
+      };
+      try {
+        const first = make();
+        await first.connect();
+        await waitFor(() => existsSync(path.join(storageDir, 'user-data.json')));
+        await first.disconnect();
+
+        c.change(standIn.userData);
+        const client = make();
+        const { server, handlers } = createMockServer();
+        registerRecipes(server, async () => client);
+        registerMealPlan(server, async () => client);
+        registerCollections(server, async () => client);
+        const before = standIn.requests.length;
+        const result = await c.call(handlers);
+        assert.ok(!result.isError, result.content[0].text);
+        if (c.saves) {
+          const saved = standIn.requests.slice(before).filter((r) => r.url.startsWith('/data/') && r.url !== '/data/user-data/get');
+          assert.ok(saved.some((r) => r.body.includes(c.saves)), `no saved request mentions ${c.saves}`);
+        }
+      } finally {
+        standIn.userData = initial;
+      }
+    });
+  }
 
   it('shares one sign-in between concurrent first calls', async () => {
     lists().splice(1);

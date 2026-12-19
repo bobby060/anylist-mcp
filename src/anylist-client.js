@@ -38,11 +38,11 @@ class AnyListClient {
       // Create AnyList client if not already authenticated
       if (!this.client) {
         await this._authenticate(username, password);
-      } else {
-        // Rebuild lists on every later call: AnyList's websocket pushes only
-        // mark anylist-js's copy stale, and this downloads only what changed.
-        await this.client.getLists();
       }
+
+      // Rebuild lists on every call: AnyList's websocket pushes only mark
+      // anylist-js's copy stale, and this downloads only what changed.
+      await this.client.getLists();
 
       // Find the target list. It is returned, not kept: calls running at the
       // same time may each use a different list.
@@ -116,13 +116,8 @@ class AnyListClient {
     await client.login();
     console.error('Successfully authenticated with AnyList');
 
-    try {
-      await client.getLists();
-    } catch (error) {
-      // login() opened a websocket; nothing else holds this client to close it.
-      client.teardown();
-      throw error;
-    }
+    // Lists are synced by connect(), which needs them; recipes and meal plans
+    // don't, and sync their own data.
     this.client = client;
   }
 
@@ -587,7 +582,7 @@ class AnyListClient {
       throw new Error('Not connected. Call connect() first.');
     }
     try {
-      const recipes = await this.client.getRecipes();
+      const recipes = await this.client.getRecipes(true);
       const matches = recipes.filter(r => r.name && r.name.toLowerCase() === recipeName.toLowerCase());
       if (matches.length === 0) {
         throw new Error(`Recipe "${recipeName}" not found`);
@@ -649,7 +644,7 @@ class AnyListClient {
       throw new Error('Not connected. Call connect() first.');
     }
     try {
-      const recipes = await this.client.getRecipes();
+      const recipes = await this.client.getRecipes(true);
       const recipe = recipes.find(r => r.name && r.name.toLowerCase() === recipeName.toLowerCase());
       if (!recipe) {
         throw new Error(`Recipe "${recipeName}" not found`);
@@ -725,7 +720,7 @@ class AnyListClient {
       throw new Error('Not connected. Call connect() first.');
     }
     try {
-      const events = await this.client.getMealPlanningCalendarEvents();
+      const events = await this.client.getMealPlanningCalendarEvents(true);
       const event = events.find(e => e.identifier === eventId);
       if (!event) {
         throw new Error(`Meal plan event "${eventId}" not found`);
@@ -803,7 +798,7 @@ class AnyListClient {
     try {
       const recipeIds = [];
       if (recipeNames.length > 0) {
-        const recipes = await this.client.getRecipes();
+        const recipes = await this.client.getRecipes(true);
         for (const rName of recipeNames) {
           const r = recipes.find(r => r.name && r.name.toLowerCase() === rName.toLowerCase());
           if (r) recipeIds.push(r.identifier);
@@ -823,7 +818,7 @@ class AnyListClient {
       throw new Error('Not connected. Call connect() first.');
     }
     try {
-      const collections = await this.client.getRecipeCollections();
+      const collections = await this.client.getRecipeCollections(true);
       const collection = collections.find(c => c.name && c.name.toLowerCase() === name.toLowerCase());
       if (!collection) throw new Error(`Recipe collection "${name}" not found`);
       await collection.delete();
