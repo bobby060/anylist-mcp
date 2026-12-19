@@ -89,7 +89,19 @@ class AnyListClient {
     }
   }
 
-  async _authenticate(username, password) {
+  // Concurrent first calls share one sign-in. Each would otherwise make its
+  // own AnyList client, websocket and writer of the saved files, and only the
+  // last would be kept.
+  _authenticate(username, password) {
+    if (!this._signingIn) {
+      this._signingIn = this._signIn(username, password).finally(() => {
+        this._signingIn = null;
+      });
+    }
+    return this._signingIn;
+  }
+
+  async _signIn(username, password) {
     const client = new AnyList({
       email: username,
       password: password,

@@ -11,7 +11,7 @@ process.env.ANYLIST_SESSION_IDLE_MINUTES = "1";
 
 // db.js reads DATA_DIR at import time, so import after setting env.
 const { createUser, upsertAnyListCredentials } = await import("../src/http/db.js");
-const { getOrCreateSession, evictSession } = await import("../src/http/session-manager.js");
+const { anyListStorageDir, getOrCreateSession, evictSession } = await import("../src/http/session-manager.js");
 
 let n = 0;
 function newUser() {
@@ -28,12 +28,13 @@ describe("session-manager", () => {
     rmSync(dataDir, { recursive: true, force: true });
   });
 
-  it("keeps each user's AnyList files on the data volume", async () => {
+  it("keeps each user's AnyList files on the data volume, one directory per AnyList account", async () => {
     const userId = newUser();
     const client = await getOrCreateSession(userId);
-    const dir = path.join(dataDir, "anylist", userId);
-    assert.equal(client._storageDir, dir);
-    assert.ok(existsSync(dir));
+    assert.equal(path.dirname(client._storageDir), path.join(dataDir, "anylist", userId));
+    assert.ok(existsSync(client._storageDir));
+    assert.equal(anyListStorageDir(userId, " U@Example.com "), client._storageDir);
+    assert.notEqual(anyListStorageDir(userId, "other@example.com"), client._storageDir);
     evictSession(userId);
   });
 

@@ -166,6 +166,18 @@ describe('AnyListClient against a stand-in AnyList', () => {
     }
   });
 
+  it('shares one sign-in between concurrent first calls', async () => {
+    lists().splice(1);
+    const tokensBefore = standIn.tokensIssued;
+    const socketsBefore = standIn.sockets.length;
+    const client = newClient();
+
+    await Promise.all([client.connect('Groceries'), client.login(), client.connect('Groceries')]);
+
+    assert.equal(standIn.tokensIssued - tokensBefore, 1);
+    assert.equal(standIn.sockets.length - socketsBefore, 1);
+  });
+
   it('keeps its AnyList tokens and account copy in its storage directory', async () => {
     lists().splice(1);
     const client = newClient();
