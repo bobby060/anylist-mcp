@@ -1,6 +1,6 @@
 import { describe, it, before, after, mock } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "fs";
+import { existsSync, mkdtempSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import path from "path";
 
@@ -11,7 +11,7 @@ process.env.ANYLIST_SESSION_IDLE_MINUTES = "1";
 
 // db.js reads DATA_DIR at import time, so import after setting env.
 const { createUser, upsertAnyListCredentials } = await import("../src/http/db.js");
-const { getOrCreateSession, evictSession } = await import("../src/http/session-manager.js");
+const { anyListStorageDir, getOrCreateSession, evictSession } = await import("../src/http/session-manager.js");
 
 let n = 0;
 function newUser() {
@@ -26,6 +26,16 @@ describe("session-manager", () => {
   after(() => {
     mock.timers.reset();
     rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  it("keeps each user's AnyList files on the data volume, one directory per AnyList account", async () => {
+    const userId = newUser();
+    const client = await getOrCreateSession(userId);
+    assert.equal(path.dirname(client._storageDir), path.join(dataDir, "anylist", userId));
+    assert.ok(existsSync(client._storageDir));
+    assert.equal(anyListStorageDir(userId, " U@Example.com "), client._storageDir);
+    assert.notEqual(anyListStorageDir(userId, "other@example.com"), client._storageDir);
+    evictSession(userId);
   });
 
   it("evictSession disconnects the client and the next call gets a new one", async () => {
