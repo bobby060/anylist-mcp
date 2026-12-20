@@ -70,7 +70,7 @@ cp allowed-emails.example.txt config/allowed-emails.txt
 # Edit .env — set SERVER_SECRET_KEY and SESSION_SECRET
 # Edit config/allowed-emails.txt — add your email address
 
-# 2. Start everything with the dev profile
+# 2. Start the server (no tunnel container)
 docker compose up --build
 ```
 
@@ -85,54 +85,24 @@ A named tunnel gives you a stable URL on your own domain.
 
 Your domain must be on Cloudflare's DNS.
 
-### Step 2: Authenticate cloudflared
+### Step 2: Create a tunnel in the dashboard
 
-```bash
-cloudflared tunnel login
-```
+In the Cloudflare Zero Trust dashboard, go to **Networks > Tunnels**, create a **Cloudflared** tunnel named `anylist-mcp`, and copy the token from the install command it shows (the long string after `--token`).
 
-### Step 3: Create a named tunnel
+### Step 3: Add a public hostname
 
-```bash
-cloudflared tunnel create anylist-mcp
-# Note the tunnel ID printed (UUID format)
-```
+On the tunnel's **Public Hostname** tab, add `anylist.yourdomain.com` with service **HTTP** and URL `anylist-mcp:3000`. That is the app's name on the compose network; `localhost` inside the cloudflared container is the container itself. Cloudflare creates the DNS record.
 
-### Step 4: Create tunnel config
-
-Create `~/.cloudflared/config.yml` (or `/etc/cloudflared/config.yml`):
-
-```yaml
-tunnel: <your-tunnel-id>
-credentials-file: /home/<user>/.cloudflared/<tunnel-id>.json
-
-ingress:
-  - hostname: anylist.yourdomain.com
-    service: http://localhost:3000
-  - service: http_status:404
-```
-
-### Step 5: Create a DNS record
-
-```bash
-cloudflared tunnel route dns anylist-mcp anylist.yourdomain.com
-```
-
-### Step 6: Set BASE_URL and start
+### Step 4: Set BASE_URL and start
 
 In your `.env`:
 ```
 BASE_URL=https://anylist.yourdomain.com
-CLOUDFLARE_TUNNEL_TOKEN=<token from step below>
+CLOUDFLARE_TUNNEL_TOKEN=<token from step 2>
 ```
 
 ```bash
 docker compose --profile cloudflare-named up -d
-```
-
-To get a tunnel token:
-```bash
-cloudflared tunnel token anylist-mcp
 ```
 
 ---
@@ -145,8 +115,9 @@ specific paths while leaving the OAuth and MCP endpoints unprotected.
 
 **Important**: Do NOT enable Cloudflare Access on:
 - `/.well-known/*` — OAuth metadata discovery
-- `/oauth/*` — OAuth flow endpoints
-- `/mcp` — MCP API endpoint
+- `/oauth/*`, `/register`, `/authorize`, `/token` — OAuth flow endpoints
+- `/`, `/mcp`, `/mcp/*` — MCP API endpoint (OAuth routes are also served under `/mcp`)
+- `/sse`, `/messages` — Home Assistant endpoints
 
 Cloudflare Access on these paths will break Claude's OAuth login flow.
 
@@ -168,7 +139,7 @@ and requires OAuth authentication for the MCP endpoint.
 ---
 
 ## Authentication
-Currently only username/password authentication is supported. In the future I hope to add Google Oauth authentication. Warning: The authentication workflow hasn't really been validated, so insert disclaimer here about use at your own risk etc. etc.
+Users sign in with an email and password registered on this server, or with Google when `GOOGLE_CLIENT_ID` is set (add the server's URL as an authorized JavaScript origin of that OAuth client). Either way, a new account can only be created for an email in `allowed-emails.txt`. Warning: The authentication workflow hasn't really been validated, so insert disclaimer here about use at your own risk etc. etc.
 
 
 

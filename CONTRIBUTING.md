@@ -30,9 +30,10 @@ not be merged.
 
 ### 1. Unit tests — always required
 
-- Location: `test/*.test.js`, `test/tools/*.test.js`, `test/anylist-client/*.test.js`.
-- Use the `node:test` runner and the mock client helpers (`test/tools/helpers.js`,
-  `test/anylist-client/helpers.js`) — no network, no credentials.
+- Location: `test/*.test.js`, `test/tools/*.test.js`.
+- Use the `node:test` runner with the mock client helpers (`test/tools/helpers.js`)
+  — no network, no credentials. `test/anylist-client/*.test.js` are live suites
+  (`npm run test:client`), not unit tests.
 - Run with `make test` (`npm test`). This is what CI runs on every push and PR
   across Node 20, 24, and 26; it must be green.
 - A new tool action needs cases for the happy path, empty/missing data, and invalid
