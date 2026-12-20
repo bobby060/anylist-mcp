@@ -13,7 +13,7 @@ class AnyListClient {
     this.client = null;
     this._username = username || null;
     this._password = password || null;
-    this.defaultListName = defaultListName || null;
+    this.defaultListName = defaultListName || process.env.ANYLIST_LIST_NAME || null;
     this._storageDir = storageDir || null;
   }
 
