@@ -1,3 +1,10 @@
+## [1.9.9](https://github.com/bobby060/anylist-mcp/compare/v1.9.8...v1.9.9) (2026-12-20)
+
+
+### Bug Fixes
+
+* use ANYLIST_LIST_NAME as the default list in stdio mode ([f315e7e](https://github.com/bobby060/anylist-mcp/commit/f315e7e94b172d419a6abe4f0aa4c9741fbcd962))
+
 ## [1.9.8](https://github.com/bobby060/anylist-mcp/compare/v1.9.7...v1.9.8) (2026-12-20)
 
 
