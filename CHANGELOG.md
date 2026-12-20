@@ -1,3 +1,20 @@
+## [1.9.8](https://github.com/bobby060/anylist-mcp/compare/v1.9.7...v1.9.8) (2026-12-20)
+
+
+### Bug Fixes
+
+* /setup signs in fresh in the user's own storage and closes its check ([795d653](https://github.com/bobby060/anylist-mcp/commit/795d653eeff56336f9d56b659d16a6a961362d87))
+* a disconnected client signs in no more; add_item awaits its saves ([bdc2225](https://github.com/bobby060/anylist-mcp/commit/bdc222510aadcc3c0b45fc632c2bdb34d2b36583))
+* check /setup credentials in a scratch directory; sync once on first connect ([948d353](https://github.com/bobby060/anylist-mcp/commit/948d3533862ec80145c258b8c32cd0f5311c05de))
+* delete a user's saved tokens before saving new AnyList credentials ([9dba8a5](https://github.com/bobby060/anylist-mcp/commit/9dba8a5e3fb7ed7f28358689cafbffce6b5c9ac6))
+* disconnect waits for a sign-in still running ([48a0c03](https://github.com/bobby060/anylist-mcp/commit/48a0c030561544391239f71d19e5b763912ea124))
+* give each tool call its own list instead of one shared targetList ([37f3bf0](https://github.com/bobby060/anylist-mcp/commit/37f3bf09147b8d7939a2e27e7a5b5804bbf5fef5))
+* keep each AnyList account's files in its own directory; share sign-in ([a39035b](https://github.com/bobby060/anylist-mcp/commit/a39035be4f1c8613f77a2f8ee49ea6313bbf3744))
+* rebuild lists on each call; keep each user's AnyList files on the volume ([230784c](https://github.com/bobby060/anylist-mcp/commit/230784c94dc8006e72a5fe0054c41780e9b566bf))
+* recipe, collection and meal-plan tools sign in without picking a list ([81d1204](https://github.com/bobby060/anylist-mcp/commit/81d1204a133b121ed62832f1cf5075e7486d971e))
+* set an added item's store on the list it was added to ([7924c01](https://github.com/bobby060/anylist-mcp/commit/7924c013e0af6b7ceb5ba965277a370a67deeb37))
+* sync only what changed with AnyList ([b0cc134](https://github.com/bobby060/anylist-mcp/commit/b0cc134c4a19bb2b4c271acaafe2aeb1bb2398a2)), closes [bobby060/anylist-js#18](https://github.com/bobby060/anylist-js/issues/18) [#19](https://github.com/bobby060/anylist-mcp/issues/19) [#20](https://github.com/bobby060/anylist-mcp/issues/20)
+
 ## [1.9.7](https://github.com/bobby060/anylist-mcp/compare/v1.9.6...v1.9.7) (2026-12-12)
 
 

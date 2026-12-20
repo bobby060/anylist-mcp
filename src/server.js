@@ -14,7 +14,7 @@ const anylistClient = new AnyListClient();
 
 const server = new McpServer({
   name: "anylist-mcp-server",
-  version: "1.9.7",
+  version: "1.9.8",
 });
 
 registerAllTools(server, () => anylistClient);
