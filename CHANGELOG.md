@@ -1,3 +1,11 @@
+## [1.9.10](https://github.com/bobby060/anylist-mcp/compare/v1.9.9...v1.9.10) (2026-12-20)
+
+
+### Bug Fixes
+
+* **docker:** drop build tools from runtime image; fix CI triggers and release upload ([fa8867e](https://github.com/bobby060/anylist-mcp/commit/fa8867ee35666b43709d64e5d280d26a4a882dcb))
+* **http:** harden auth logging and config; fix stale docs and examples ([0007ed2](https://github.com/bobby060/anylist-mcp/commit/0007ed2daedae4a0fe1ed5662631b57162699b3d))
+
 ## [1.9.9](https://github.com/bobby060/anylist-mcp/compare/v1.9.8...v1.9.9) (2026-12-20)
 
 
