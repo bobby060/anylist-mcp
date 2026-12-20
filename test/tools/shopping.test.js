@@ -85,7 +85,7 @@ describe('shopping tool', () => {
     });
 
     it('continues past a failing item and reports it', async () => {
-      client.addItem = async (name) => {
+      client.addItem = async (list, name) => {
         if (name === 'Eggs') throw new Error('boom');
         client._items.push({ name });
       };

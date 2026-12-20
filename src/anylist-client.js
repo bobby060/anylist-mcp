@@ -1,18 +1,20 @@
+import path from 'node:path';
 import AnyList from '../anylist-js/lib/index.js';
 import { normalizeRecipe } from './recipe-normalizer.js';
 
 class AnyListClient {
   /**
-   * @param {{ username?: string, password?: string, defaultListName?: string }} [credentials]
+   * @param {{ username?: string, password?: string, defaultListName?: string, storageDir?: string }} [credentials]
    *   Optional credentials. Falls back to ANYLIST_USERNAME / ANYLIST_PASSWORD / ANYLIST_LIST_NAME
-   *   environment variables when not provided (stdio mode).
+   *   environment variables when not provided (stdio mode). storageDir holds this client's
+   *   AnyList tokens and saved account; without it anylist-js uses files in the home directory.
    */
-  constructor({ username, password, defaultListName } = {}) {
+  constructor({ username, password, defaultListName, storageDir } = {}) {
     this.client = null;
-    this.targetList = null;
     this._username = username || null;
     this._password = password || null;
     this.defaultListName = defaultListName || null;
+    this._storageDir = storageDir || null;
   }
 
   async connect(listName = null) {
@@ -32,30 +34,30 @@ class AnyListClient {
       throw error;
     }
 
-    // If already connected to the same list, skip reconnection
-    if (this.client && this.targetList && this.targetList.name === targetListName) {
-      return true;
-    }
-
     try {
       // Create AnyList client if not already authenticated
       if (!this.client) {
         await this._authenticate(username, password);
       }
 
-      // Find the target list
-      console.error(`Looking for list: "${targetListName}"`);
-      this.targetList = this.client.getListByName(targetListName);
+      // Rebuild lists on every call: AnyList's websocket pushes only mark
+      // anylist-js's copy stale, and this downloads only what changed.
+      await this.client.getLists();
 
-      if (!this.targetList) {
+      // Find the target list. It is returned, not kept: calls running at the
+      // same time may each use a different list.
+      console.error(`Looking for list: "${targetListName}"`);
+      const list = this.client.getListByName(targetListName);
+
+      if (!list) {
         const error = new Error(`List "${targetListName}" not found. Available lists: ${this.getAvailableListNames().join(', ')}`);
         console.error(error.message);
         throw error;
       }
 
-      console.error(`Connected to list: "${this.targetList.name}"`);
+      console.error(`Connected to list: "${list.name}"`);
 
-      return true;
+      return list;
 
     } catch (error) {
       const wrappedError = new Error(`Failed to connect to AnyList: ${error.message}`);
@@ -87,10 +89,31 @@ class AnyListClient {
     }
   }
 
-  async _authenticate(username, password) {
+  // Concurrent first calls share one sign-in. Each would otherwise make its
+  // own AnyList client, websocket and writer of the saved files, and only the
+  // last would be kept.
+  _authenticate(username, password) {
+    // A call can hold this client past its eviction, e.g. while it asks the
+    // user something. Signing in then would open a websocket nothing closes.
+    if (this._disconnected) {
+      return Promise.reject(new Error('This AnyList session was disconnected'));
+    }
+    if (!this._signingIn) {
+      this._signingIn = this._signIn(username, password).finally(() => {
+        this._signingIn = null;
+      });
+    }
+    return this._signingIn;
+  }
+
+  async _signIn(username, password) {
     const client = new AnyList({
       email: username,
-      password: password
+      password: password,
+      ...(this._storageDir && {
+        credentialsFile: path.join(this._storageDir, 'credentials'),
+        userDataFile: path.join(this._storageDir, 'user-data.json'),
+      }),
     });
 
     // Authenticate
@@ -98,7 +121,8 @@ class AnyListClient {
     await client.login();
     console.error('Successfully authenticated with AnyList');
 
-    await client.getLists();
+    // Lists are synced by connect(), which needs them; recipes and meal plans
+    // don't, and sync their own data.
     this.client = client;
   }
 
@@ -123,16 +147,11 @@ class AnyListClient {
   // op (see Item.assignToCustomCategory), which is unsafe until Item._encode
   // round-trips recipeId / rawIngredient / prices / photoIds. Workaround for
   // callers: delete the item and re-add it with the new quantity.
-  async addItem(itemName, quantity = 1, notes = null, category = "other", store = null) {
-    if (!this.targetList) {
-      const error = new Error('Not connected to any list. Call connect() first.');
-      console.error(error.message);
-      throw error;
-    }
-
+  async addItem(list, itemName, quantity = 1, notes = null, category = "other", store = null) {
     try {
       // First, check if item already exists
-      const existingItem = this.targetList.getItemByName(itemName);
+      const existingItem = list.getItemByName(itemName);
+      let item = existingItem;
 
       if (existingItem) {
         // Item exists - check if it's checked (completed)
@@ -146,7 +165,7 @@ class AnyListClient {
           }
 
           console.error(`Unchecked existing item: ${existingItem.name}`);
-          existingItem.save();
+          await existingItem.save();
         } else {
 
           // Item already exists and is unchecked, no action needed
@@ -157,7 +176,7 @@ class AnyListClient {
           }
           // Category not used if item already has a category
 
-          existingItem.save();
+          await existingItem.save();
         }
       } else {
         // Item doesn't exist, create new one
@@ -176,13 +195,14 @@ class AnyListClient {
         }
 
         const newItem = this.client.createItem(itemOptions);
-        await this.targetList.addItem(newItem);
+        await list.addItem(newItem);
+        item = newItem;
 
         console.error(`Added new item: ${newItem.name}`);
       }
 
       if (store) {
-        await this.setItemStore(itemName, store);
+        await this._setStore(list, item, store);
       }
 
     } catch (error) {
@@ -192,15 +212,9 @@ class AnyListClient {
     }
   }
 
-  async deleteItem(itemName) {
-    if (!this.targetList) {
-      const error = new Error('Not connected to any list. Call connect() first.');
-      console.error(error.message);
-      throw error;
-    }
-
+  async deleteItem(list, itemName) {
     try {
-      const existingItem = this.targetList.getItemByName(itemName);
+      const existingItem = list.getItemByName(itemName);
 
       if (!existingItem) {
         const error = new Error(`Item "${itemName}" not found in list, so can't delete it`);
@@ -208,7 +222,7 @@ class AnyListClient {
         throw error;
       }
 
-      await this.targetList.removeItem(existingItem);
+      await list.removeItem(existingItem);
       console.error(`Deleted item: ${existingItem.name}`);
 
     } catch (error) {
@@ -218,16 +232,10 @@ class AnyListClient {
     }
   }
 
-  async removeItem(itemName) {
-    if (!this.targetList) {
-      const error = new Error('Not connected to any list. Call connect() first.');
-      console.error(error.message);
-      throw error;
-    }
-
+  async removeItem(list, itemName) {
     try {
       // Find the item by name
-      const existingItem = this.targetList.getItemByName(itemName);
+      const existingItem = list.getItemByName(itemName);
 
       if (!existingItem) {
         const error = new Error(`Item "${itemName}" not found in list, so can't check it`);
@@ -250,15 +258,9 @@ class AnyListClient {
     }
   }
 
-  async uncheckItem(itemName) {
-    if (!this.targetList) {
-      const error = new Error('Not connected to any list. Call connect() first.');
-      console.error(error.message);
-      throw error;
-    }
-
+  async uncheckItem(list, itemName) {
     try {
-      const existingItem = this.targetList.getItemByName(itemName);
+      const existingItem = list.getItemByName(itemName);
 
       if (!existingItem) {
         const error = new Error(`Item "${itemName}" not found in list, so can't uncheck it`);
@@ -281,16 +283,10 @@ class AnyListClient {
     }
   }
 
-  async getItems(includeChecked = false, includeNotes = false) {
-    if (!this.targetList) {
-      const error = new Error('Not connected to any list. Call connect() first.');
-      console.error(error.message);
-      throw error;
-    }
-
+  async getItems(list, includeChecked = false, includeNotes = false) {
     try {
       // Get all items from the list
-      const items = this.targetList.items || [];
+      const items = list.items || [];
 
       // Filter based on checked status
       const filteredItems = includeChecked
@@ -308,7 +304,7 @@ class AnyListClient {
         if (includeNotes && item.details) {
           result.note = item.details;
         }
-        const store = (this.targetList.stores || []).find(s => s.identifier === item.storeIds[0]);
+        const store = (list.stores || []).find(s => s.identifier === item.storeIds[0]);
         result.store = store ? store.name : null;
         
         return result;
@@ -344,26 +340,20 @@ class AnyListClient {
 
   // ===== STORES =====
 
-  getStores() {
-    if (!this.targetList) {
-      throw new Error('Not connected to any list. Call connect() first.');
-    }
-    return this.targetList.stores || [];
-  }
-
-  async setItemStore(itemName, storeName) {
-    if (!this.targetList) {
-      throw new Error('Not connected to any list. Call connect() first.');
-    }
-    const item = this.targetList.getItemByName(itemName);
+  async setItemStore(list, itemName, storeName) {
+    const item = list.getItemByName(itemName);
     if (!item) {
       throw new Error(`Item "${itemName}" not found in list`);
     }
+    await this._setStore(list, item, storeName);
+  }
+
+  async _setStore(list, item, storeName) {
     let storeIds = [];
     if (storeName) {
-      const store = this.targetList.findStoreByName(storeName);
+      const store = list.findStoreByName(storeName);
       if (!store) {
-        const available = (this.targetList.stores || []).map(s => s.name).join(', ') || 'none';
+        const available = (list.stores || []).map(s => s.name).join(', ') || 'none';
         throw new Error(`Store "${storeName}" not found. Available stores: ${available}`);
       }
       storeIds = [store.identifier];
@@ -371,12 +361,9 @@ class AnyListClient {
     await item.setStores(storeIds);
   }
 
-  async createStore(storeName) {
-    if (!this.targetList) {
-      throw new Error('Not connected to any list. Call connect() first.');
-    }
+  async createStore(list, storeName) {
     try {
-      const store = await this.targetList.createStore(storeName);
+      const store = await list.createStore(storeName);
       console.error(`Created store: ${store.name}`);
       return store;
     } catch (error) {
@@ -384,16 +371,13 @@ class AnyListClient {
     }
   }
 
-  async deleteStore(storeName) {
-    if (!this.targetList) {
-      throw new Error('Not connected to any list. Call connect() first.');
-    }
-    const store = this.targetList.findStoreByName(storeName);
+  async deleteStore(list, storeName) {
+    const store = list.findStoreByName(storeName);
     if (!store) {
       throw new Error(`Store "${storeName}" not found`);
     }
     try {
-      await this.targetList.deleteStore(store.identifier);
+      await list.deleteStore(store.identifier);
       console.error(`Deleted store: ${storeName}`);
     } catch (error) {
       throw new Error(`Failed to delete store "${storeName}": ${error.message}`);
@@ -407,8 +391,8 @@ class AnyListClient {
       throw new Error('Not connected. Call connect() first.');
     }
     try {
-      // User-facing read — force a real fetch so changes made outside this
-      // server process (the AnyList app, another session) are reflected.
+      // refreshCache=true syncs only when a websocket push or a write marked
+      // the account data stale, and then downloads only what changed.
       const recipes = await this.client.getRecipes(true);
       let results = recipes.map(r => ({
         identifier: r.identifier,
@@ -438,7 +422,6 @@ class AnyListClient {
       throw new Error('Not connected. Call connect() first.');
     }
     try {
-      // User-facing read — force a real fetch, same reasoning as getRecipes().
       const recipes = await this.client.getRecipes(true);
       const recipe = recipes.find(r => r.name && r.name.toLowerCase() === recipeName.toLowerCase());
       if (!recipe) {
@@ -604,7 +587,7 @@ class AnyListClient {
       throw new Error('Not connected. Call connect() first.');
     }
     try {
-      const recipes = await this.client.getRecipes();
+      const recipes = await this.client.getRecipes(true);
       const matches = recipes.filter(r => r.name && r.name.toLowerCase() === recipeName.toLowerCase());
       if (matches.length === 0) {
         throw new Error(`Recipe "${recipeName}" not found`);
@@ -666,7 +649,7 @@ class AnyListClient {
       throw new Error('Not connected. Call connect() first.');
     }
     try {
-      const recipes = await this.client.getRecipes();
+      const recipes = await this.client.getRecipes(true);
       const recipe = recipes.find(r => r.name && r.name.toLowerCase() === recipeName.toLowerCase());
       if (!recipe) {
         throw new Error(`Recipe "${recipeName}" not found`);
@@ -685,7 +668,6 @@ class AnyListClient {
       throw new Error('Not connected. Call connect() first.');
     }
     try {
-      // User-facing read — force a real fetch, same reasoning as getRecipes().
       const events = await this.client.getMealPlanningCalendarEvents(true);
       return events.map(e => ({
         identifier: e.identifier,
@@ -707,7 +689,6 @@ class AnyListClient {
       throw new Error('Not connected. Call connect() first.');
     }
     try {
-      // User-facing read — force a real fetch, same reasoning as getRecipes().
       await this.client.getMealPlanningCalendarEvents(true);
       return (this.client.mealPlanningCalendarEventLabels || []).map(l => ({
         identifier: l.identifier,
@@ -744,7 +725,7 @@ class AnyListClient {
       throw new Error('Not connected. Call connect() first.');
     }
     try {
-      const events = await this.client.getMealPlanningCalendarEvents();
+      const events = await this.client.getMealPlanningCalendarEvents(true);
       const event = events.find(e => e.identifier === eventId);
       if (!event) {
         throw new Error(`Meal plan event "${eventId}" not found`);
@@ -758,13 +739,9 @@ class AnyListClient {
 
   // ===== FAVORITES & RECENTS =====
 
-  async getFavoriteItems(listName) {
-    if (!this.client) {
-      throw new Error('Not connected. Call connect() first.');
-    }
+  async getFavoriteItems(list) {
     try {
-      await this.connect(listName);
-      const favList = this.client.getFavoriteItemsByListId(this.targetList.identifier);
+      const favList = this.client.getFavoriteItemsByListId(list.identifier);
       if (!favList || !favList.items) {
         return [];
       }
@@ -777,13 +754,9 @@ class AnyListClient {
     }
   }
 
-  async getRecentItems(listName) {
-    if (!this.client) {
-      throw new Error('Not connected. Call connect() first.');
-    }
+  async getRecentItems(list) {
     try {
-      await this.connect(listName);
-      const items = this.client.getRecentItemsByListId(this.targetList.identifier);
+      const items = this.client.getRecentItemsByListId(list.identifier);
       if (!items) {
         return [];
       }
@@ -803,11 +776,9 @@ class AnyListClient {
       throw new Error('Not connected. Call connect() first.');
     }
     try {
-      // User-facing read — force a real fetch. Both getRecipeCollections()
-      // and getRecipes() draw from the same data/user-data/get response, so
-      // invalidate the recipe cache rather than force-fetching it a second
-      // time: it re-derives from the blob this call just fetched, for free,
-      // instead of a stale array left over from an earlier, unrelated call.
+      // Both draw from the account copy this call just synced. Clearing the
+      // recipe cache makes getRecipes() rebuild from that copy, with no
+      // request, instead of returning an array from an earlier call.
       const collections = await this.client.getRecipeCollections(true);
       this.client.recipes = null;
       const recipes = await this.client.getRecipes();
@@ -832,7 +803,7 @@ class AnyListClient {
     try {
       const recipeIds = [];
       if (recipeNames.length > 0) {
-        const recipes = await this.client.getRecipes();
+        const recipes = await this.client.getRecipes(true);
         for (const rName of recipeNames) {
           const r = recipes.find(r => r.name && r.name.toLowerCase() === rName.toLowerCase());
           if (r) recipeIds.push(r.identifier);
@@ -852,7 +823,7 @@ class AnyListClient {
       throw new Error('Not connected. Call connect() first.');
     }
     try {
-      const collections = await this.client.getRecipeCollections();
+      const collections = await this.client.getRecipeCollections(true);
       const collection = collections.find(c => c.name && c.name.toLowerCase() === name.toLowerCase());
       if (!collection) throw new Error(`Recipe collection "${name}" not found`);
       await collection.delete();
@@ -863,6 +834,9 @@ class AnyListClient {
   }
 
   async disconnect() {
+    this._disconnected = true;
+    // A sign-in still running would install a live client after this returns.
+    if (this._signingIn) await this._signingIn.catch(() => {});
     if (this.client) {
       try {
         await this.client.teardown();
@@ -874,7 +848,6 @@ class AnyListClient {
       }
     }
     this.client = null;
-    this.targetList = null;
   }
 }
 

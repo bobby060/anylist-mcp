@@ -11,8 +11,8 @@ export function register(server, getClient) {
   }, async ({ list_name }) => {
     try {
       const client = await getClient();
-      await client.connect(list_name);
-      return textResponse(`Successfully connected to AnyList and found list: "${client.targetList.name}"`);
+      const list = await client.connect(list_name);
+      return textResponse(`Successfully connected to AnyList and found list: "${list.name}"`);
     } catch (error) {
       return errorResponse(`Failed to connect to AnyList: ${error.message}`);
     }
