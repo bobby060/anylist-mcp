@@ -10,9 +10,11 @@
 
 export function createMockServer() {
   const handlers = {};
+  const schemas = {};
   const server = {
-    registerTool: (name, _schema, handler) => {
+    registerTool: (name, schema, handler) => {
       handlers[name] = handler;
+      schemas[name] = schema;
       // Return a stub registeredTool so callers can call .update() without error.
       return { update: () => {} };
     },
@@ -20,7 +22,7 @@ export function createMockServer() {
     // Returning null means elicitation is disabled; missing-param paths throw instead.
     server: { getClientCapabilities: () => null },
   };
-  return { server, handlers };
+  return { server, handlers, schemas };
 }
 
 export class MockAnyListClient {
