@@ -850,8 +850,15 @@ class AnyListClient {
       const collections = await this.client.getRecipeCollections(true);
       this.client.recipes = null;
       const recipes = await this.client.getRecipes();
-      const collection = collections.find(c => c.name && c.name.toLowerCase() === collectionName.toLowerCase());
-      if (!collection) throw new Error(`Recipe collection "${collectionName}" not found`);
+      // A name that matches more than one collection or recipe is refused
+      // before anything is sent, so the change can't land on the wrong one.
+      const named = (items, name) => items.filter(i => i.name && i.name.toLowerCase() === name.toLowerCase());
+      const collectionMatches = named(collections, collectionName);
+      if (collectionMatches.length === 0) throw new Error(`Recipe collection "${collectionName}" not found`);
+      if (collectionMatches.length > 1) {
+        throw new Error(`Multiple recipe collections named "${collectionName}" (${collectionMatches.length}) exist. Rename or remove the duplicates so the target is unambiguous, then try again.`);
+      }
+      const collection = collectionMatches[0];
 
       const inCollection = new Set(collection.recipeIds);
       const changed = [];
@@ -859,8 +866,12 @@ class AnyListClient {
       const notFound = [];
       const ids = [];
       for (const rName of recipeNames) {
-        const r = recipes.find(r => r.name && r.name.toLowerCase() === rName.toLowerCase());
-        if (!r) { notFound.push(rName); continue; }
+        const matches = named(recipes, rName);
+        if (matches.length === 0) { notFound.push(rName); continue; }
+        if (matches.length > 1) {
+          throw new Error(`Multiple recipes named "${rName}" (${matches.length}) exist. Rename or remove the duplicates so the target is unambiguous, then try again.`);
+        }
+        const r = matches[0];
         const isIn = inCollection.has(r.identifier);
         if ((mode === 'add') === isIn || ids.includes(r.identifier)) { unchanged.push(r.name); continue; }
         ids.push(r.identifier);

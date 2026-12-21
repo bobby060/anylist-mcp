@@ -82,4 +82,16 @@ describe('AnyListClient collection membership operations', () => {
     await assert.rejects(() => client.removeRecipesFromCollection('Nope', ['Pasta']), /Recipe collection "Nope" not found/);
     assert.equal(posts().length, 0);
   });
+
+  it('throws, sending nothing, when two collections share the name', async () => {
+    standIn.userData.recipeDataResponse.recipeCollections.push({ identifier: 'c-2', name: 'weeknight', timestamp: 1, recipeIds: [] });
+    await assert.rejects(() => client.addRecipesToCollection('Weeknight', ['Salad']), /Multiple recipe collections named "Weeknight" \(2\)/);
+    assert.equal(posts().length, 0);
+  });
+
+  it('throws, sending nothing, when two recipes share a name', async () => {
+    standIn.userData.recipeDataResponse.recipes.push({ identifier: 'r-pasta-2', name: 'pasta' });
+    await assert.rejects(() => client.removeRecipesFromCollection('Weeknight', ['Soup', 'Pasta']), /Multiple recipes named "Pasta" \(2\)/);
+    assert.equal(posts().length, 0);
+  });
 });
