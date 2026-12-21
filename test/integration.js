@@ -1,9 +1,13 @@
 #!/usr/bin/env node
 // Integration test — spawns the MCP server and sends real tool calls via stdio
 import { fileURLToPath } from 'url';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import dotenv from 'dotenv';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import AnyListClient from '../src/anylist-client.js';
 
 dotenv.config();
 
@@ -79,6 +83,41 @@ try {
     if (r.isError || !text.includes(expected)) throw new Error(text);
     return text.split('\n')[0];
   });
+
+  // Shopping: list_items reflects changes made by another client (e.g. the phone app).
+  // The second client gets its own storageDir so it acts like a separate device.
+  // The server re-syncs once AnyList's websocket push marks its copy stale, so poll.
+  const freshItem = `🧪 Freshness Test ${Date.now()}`;
+  const otherDir = fs.mkdtempSync(path.join(os.tmpdir(), 'anylist-mcp-other-'));
+  const other = new AnyListClient({ storageDir: otherDir });
+  const listItemsUntil = async (pred) => {
+    for (let i = 0; i < 20; i++) {
+      const r = await client.callTool({ name: 'shopping', arguments: { action: 'list_items', list_name: LIST_NAME } });
+      if (pred(r.content[0].text)) return true;
+      await new Promise((res) => setTimeout(res, 500));
+    }
+    return false;
+  };
+  try {
+    await test(`shopping → list_items sees "${freshItem}" added by another client`, async () => {
+      await other.addItem(await other.connect(LIST_NAME), freshItem);
+      if (!(await listItemsUntil((t) => t.includes(freshItem)))) throw new Error(`"${freshItem}" not in list_items after 10s`);
+      return `"${freshItem}" visible`;
+    });
+
+    await test(`shopping → list_items drops "${freshItem}" after another client deletes it`, async () => {
+      await other.deleteItem(await other.connect(LIST_NAME), freshItem);
+      if (!(await listItemsUntil((t) => !t.includes(freshItem)))) throw new Error(`"${freshItem}" still in list_items after 10s`);
+      return `"${freshItem}" gone`;
+    });
+  } finally {
+    try {
+      const list = await other.connect(LIST_NAME);
+      if (list.getItemByName(freshItem)) await other.deleteItem(list, freshItem);
+    } catch {}
+    try { await other.disconnect(); } catch {}
+    fs.rmSync(otherDir, { recursive: true, force: true });
+  }
 
   // Shopping: add_item, then check_item
   const testItem = `🧪 Integration Test ${Date.now()}`;
