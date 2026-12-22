@@ -304,9 +304,12 @@ class AnyListClient {
         if (includeNotes && item.details) {
           result.note = item.details;
         }
-        const store = (list.stores || []).find(s => s.identifier === item.storeIds[0]);
-        result.store = store ? store.name : null;
-        
+        result.stores = (item.storeIds || [])
+          .map(id => (list.stores || []).find(s => s.identifier === id)?.name)
+          .filter(Boolean);
+        // First store only, kept for callers that expect a single name
+        result.store = result.stores[0] ?? null;
+
         return result;
       });
     } catch (error) {

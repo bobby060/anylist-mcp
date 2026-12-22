@@ -109,6 +109,7 @@ export class MockAnyListClient {
       category: i.category || 'other',
       ...(includeNotes && i.notes ? { note: i.notes } : {}),
       ...(includeStore && i.store ? { store: i.store } : {}),
+      ...(i.stores ? { store: i.stores[0] ?? null, stores: i.stores } : {}),
     }));
   }
 

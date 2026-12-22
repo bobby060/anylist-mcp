@@ -151,8 +151,8 @@ export function register(server, getClient) {
               const qty = (qRaw && qRaw !== "1") ? ` (${qRaw})` : "";
               const status = item.checked ? " ✓" : "";
               const note = item.note ? ` [${item.note}]` : "";
-              const store = item.store ? ` @${item.store}` : "";
-              return `  - ${item.name}${qty}${status}${note}${store}`;
+              const stores = (item.stores || []).map(s => ` @${s}`).join("");
+              return `  - ${item.name}${qty}${status}${note}${stores}`;
             }).join("\n");
             return `**${category}**\n${categoryItems}`;
           }).join("\n\n");
