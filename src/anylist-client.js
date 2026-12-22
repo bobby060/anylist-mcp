@@ -1,6 +1,12 @@
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import AnyList from '../anylist-js/lib/index.js';
 import { normalizeRecipe } from './recipe-normalizer.js';
+
+// Load the helpers the anylist-js library uses, resolved the same way it resolves them.
+const requireFromAnyList = createRequire(new URL('../anylist-js/lib/index.js', import.meta.url));
+const FormData = requireFromAnyList('form-data');
+const uuid = requireFromAnyList('./uuid');
 
 class AnyListClient {
   /**
@@ -816,6 +822,97 @@ class AnyListClient {
     } catch (error) {
       throw new Error(`Failed to create recipe collection: ${error.message}`);
     }
+  }
+
+  /**
+   * Add recipes to, or remove them from, an existing collection.
+   *
+   * AnyList's web app sends one operation per recipe, with the collection's
+   * recipeIds narrowed to that recipe. The server adds or removes exactly the
+   * IDs it receives, so sending the full list on a remove would remove every
+   * recipe in the collection. The anylist library's RecipeCollection.addRecipe
+   * and removeRecipe send the full list, so they are not used here.
+   *
+   * @param {'add'|'remove'} mode
+   * @param {string} collectionName
+   * @param {string[]} recipeNames
+   * @returns {Promise<{name: string, changed: string[], unchanged: string[], notFound: string[]}>}
+   *   changed: recipes added (or removed); unchanged: already in (or not in) the collection
+   */
+  async _changeRecipeCollection(mode, collectionName, recipeNames) {
+    if (!this.client) {
+      throw new Error('Not connected. Call connect() first.');
+    }
+    const verb = mode === 'add' ? 'add recipes to' : 'remove recipes from';
+    try {
+      // One fetch for both: getRecipes() re-derives from the response
+      // getRecipeCollections(true) just fetched, as in getRecipeCollections().
+      const collections = await this.client.getRecipeCollections(true);
+      this.client.recipes = null;
+      const recipes = await this.client.getRecipes();
+      // A name that matches more than one collection or recipe is refused
+      // before anything is sent, so the change can't land on the wrong one.
+      const named = (items, name) => items.filter(i => i.name && i.name.toLowerCase() === name.toLowerCase());
+      const collectionMatches = named(collections, collectionName);
+      if (collectionMatches.length === 0) throw new Error(`Recipe collection "${collectionName}" not found`);
+      if (collectionMatches.length > 1) {
+        throw new Error(`Multiple recipe collections named "${collectionName}" (${collectionMatches.length}) exist. Rename or remove the duplicates so the target is unambiguous, then try again.`);
+      }
+      const collection = collectionMatches[0];
+
+      const inCollection = new Set(collection.recipeIds);
+      const changed = [];
+      const unchanged = [];
+      const notFound = [];
+      const ids = [];
+      for (const rName of recipeNames) {
+        const matches = named(recipes, rName);
+        if (matches.length === 0) { notFound.push(rName); continue; }
+        if (matches.length > 1) {
+          throw new Error(`Multiple recipes named "${rName}" (${matches.length}) exist. Rename or remove the duplicates so the target is unambiguous, then try again.`);
+        }
+        const r = matches[0];
+        const isIn = inCollection.has(r.identifier);
+        if ((mode === 'add') === isIn || ids.includes(r.identifier)) { unchanged.push(r.name); continue; }
+        ids.push(r.identifier);
+        changed.push(r.name);
+      }
+
+      if (ids.length > 0) {
+        const pb = this.client.protobuf;
+        const handlerId = mode === 'add' ? 'add-recipes-to-collection' : 'remove-recipes-from-collection';
+        const operations = ids.map(id => {
+          const op = new pb.PBRecipeOperation();
+          op.setMetadata({ operationId: uuid(), handlerId, userId: this.client.uid });
+          op.setRecipeDataId(this.client.recipeDataId);
+          op.setRecipeCollection(new pb.PBRecipeCollection({
+            identifier: collection.identifier,
+            timestamp: collection.timestamp,
+            name: collection.name,
+            recipeIds: [id],
+            collectionSettings: collection.collectionSettings,
+          }));
+          return op;
+        });
+        const ops = new pb.PBRecipeOperationList();
+        ops.setOperations(operations);
+        const form = new FormData();
+        form.append('operations', ops.toBuffer());
+        await this.client.client.post('data/user-recipe-data/update', { body: form });
+        console.error(`${mode === 'add' ? 'Added' : 'Removed'} ${ids.length} recipe(s) ${mode === 'add' ? 'to' : 'from'} collection: ${collection.name}`);
+      }
+      return { name: collection.name, changed, unchanged, notFound };
+    } catch (error) {
+      throw new Error(`Failed to ${verb} collection: ${error.message}`);
+    }
+  }
+
+  async addRecipesToCollection(collectionName, recipeNames) {
+    return this._changeRecipeCollection('add', collectionName, recipeNames);
+  }
+
+  async removeRecipesFromCollection(collectionName, recipeNames) {
+    return this._changeRecipeCollection('remove', collectionName, recipeNames);
   }
 
   async deleteRecipeCollection(name) {
