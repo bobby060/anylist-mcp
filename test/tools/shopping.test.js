@@ -14,6 +14,20 @@ describe('shopping tool', () => {
     handlers = h;
   });
 
+  describe('list_items stores', () => {
+    it('prints every store on an item', async () => {
+      client._items = [{ name: 'Milk', stores: ['Kroger', 'Meijer', 'Walmart'] }];
+      const result = await handlers.shopping({ action: 'list_items', list_name: 'Test List' });
+      assert.match(result.content[0].text, /- Milk @Kroger @Meijer @Walmart$/m);
+    });
+
+    it('prints no store tag for an untagged item', async () => {
+      client._items = [{ name: 'Eggs', stores: [] }];
+      const result = await handlers.shopping({ action: 'list_items', list_name: 'Test List' });
+      assert.match(result.content[0].text, /- Eggs$/m);
+    });
+  });
+
   describe('add_item', () => {
     it('adds an item', async () => {
       const result = await handlers.shopping({ action: 'add_item', name: 'Milk' });
