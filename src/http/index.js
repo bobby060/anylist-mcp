@@ -13,7 +13,7 @@ import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 
 import { getDb, loadAllowedEmails, deleteExpiredTokens } from "./db.js";
-import { getOrCreateSession } from "./session-manager.js";
+import { getOrCreateSession, IDLE_TIMEOUT_MS } from "./session-manager.js";
 import oauthRouter, { requireBearerToken, basePath } from "./auth/oauth.js";
 import onboardingRouter from "./onboarding.js";
 import { registerAllTools } from "../tools/index.js";
@@ -148,7 +148,9 @@ app.use(onboardingRouter);
 // session, keyed by the Mcp-Session-Id header. This is required for elicitation
 // to work (the server needs to maintain request context across the session).
 
-const mcpSessions = createSessionStore(); // sessionId → { server, transport, userId }, owned per user
+// sessionId → { server, transport, userId }, owned per user; idle ones close
+// after the same time as idle AnyList sessions.
+const mcpSessions = createSessionStore({ idleMs: IDLE_TIMEOUT_MS });
 
 function createMcpServer(userId) {
   const mcpServer = new McpServer({ name: "anylist-mcp-server", version: "1.9.10" });
@@ -164,7 +166,7 @@ async function handleMcp(req, res) {
     // Initialize requests always create a new session — never route to an existing one.
     // This handles clients (e.g. HA) that send a second initialize on a stale session ID.
     const mcpSession = !isInitializeRequest(req.body) && sessionId
-      ? mcpSessions.get(sessionId, req.userId)
+      ? mcpSessions.get(sessionId, req.userId, res)
       : null;
 
     if (!mcpSession) {
@@ -213,7 +215,7 @@ function makeSseConnectHandler(postEndpoint) {
       const transport = new SSEServerTransport(postEndpoint, res);
       const sessionId = transport.sessionId;
       const mcpServer = createMcpServer(req.userId);
-      mcpSessions.set(sessionId, { server: mcpServer, transport, userId: req.userId });
+      mcpSessions.set(sessionId, { server: mcpServer, transport, userId: req.userId, stream: true });
       transport.onclose = () => { mcpSessions.delete(sessionId); };
       await mcpServer.connect(transport); // connect() calls transport.start() internally
     } catch (err) {
@@ -225,7 +227,7 @@ function makeSseConnectHandler(postEndpoint) {
 
 async function handleSseMessage(req, res) {
   try {
-    const mcpSession = req.query.sessionId ? mcpSessions.get(req.query.sessionId, req.userId) : null;
+    const mcpSession = req.query.sessionId ? mcpSessions.get(req.query.sessionId, req.userId, res) : null;
     if (!mcpSession || !(mcpSession.transport instanceof SSEServerTransport)) {
       return res.status(404).json({ error: "SSE session not found." });
     }

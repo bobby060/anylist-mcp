@@ -61,9 +61,6 @@ Manage shopping lists and items.
 // Get recently added items for a list
 { "name": "shopping", "arguments": { "action": "get_recents" } }
 
-// Set store for an item
-{ "name": "shopping", "arguments": { "action": "set_item_store", "name": "Milk", "store_name": "Costco" } }
-
 // Set category for an item
 ```
 
