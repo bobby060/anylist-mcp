@@ -12,6 +12,9 @@ export function register(server, getClient) {
     try {
       const client = await getClient();
       const list = await client.connect(list_name);
+      if (!list) {
+        return textResponse(`Successfully connected to AnyList. No default list is configured; lists: ${client.getAvailableListNames().join(", ")}`);
+      }
       return textResponse(`Successfully connected to AnyList and found list: "${list.name}"`);
     } catch (error) {
       return errorResponse(`Failed to connect to AnyList: ${error.message}`);

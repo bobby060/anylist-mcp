@@ -171,8 +171,8 @@ export function register(server, getClient) {
           let output = `# ${normalized.name}\n\n`;
           if (normalized.sourceName) output += `Source: ${normalized.sourceName}\n`;
           if (normalized.sourceUrl) output += `URL: ${normalized.sourceUrl}\n`;
-          if (normalized.prepTime) output += `Prep: ${normalized.prepTime}\n`;
-          if (normalized.cookTime) output += `Cook: ${normalized.cookTime}\n`;
+          if (normalized.prepTime) output += `Prep: ${toMinutes(normalized.prepTime)} min\n`;
+          if (normalized.cookTime) output += `Cook: ${toMinutes(normalized.cookTime)} min\n`;
           if (normalized.servings) output += `Servings: ${normalized.servings}\n`;
           if (normalized.note) output += `Note: ${normalized.note}\n`;
           output += `\n## Ingredients (${normalized.ingredients.length})\n`;

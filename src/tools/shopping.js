@@ -30,8 +30,8 @@ function buildDescription(stores) {
 async function validateStoreName(list, storeName) {
   if (!storeName) return { valid: true, message: null };
   const stores = list.stores || [];
-  const storeNames = stores.map(s => s.name.toLowerCase());
-  if (!storeNames.includes(storeName.toLowerCase())) {
+  const storeNames = stores.map(s => s.name);
+  if (!storeNames.some(n => n.toLowerCase() === storeName.toLowerCase())) {
     return { valid: false, message: `Store "${storeName}" not found in list "${list.name}". Available stores: ${storeNames.join(", ")}.
     Create a new store from the web application or mobile app, then try again.` };
   }
@@ -67,6 +67,16 @@ export function register(server, getClient) {
     if (matches.length === 0) throw new Error(`No checked-off item matching "${itemName}" found in list`);
     if (matches.length === 1) return matches[0];
     return await elicitItemChoice(itemName, matches);
+  }
+
+  // Select list_name, else the default list, else the account's only list;
+  // with several lists and no default, ask which one.
+  async function connectList(client, listName) {
+    const list = await client.connect(listName);
+    if (list) return list;
+    const lists = client.getLists();
+    if (lists.length === 0) throw new Error("No lists found in the account.");
+    return client.connect(lists.length === 1 ? lists[0].name : await elicitListName(lists));
   }
 
   let lastStoreSignature = '';
@@ -106,11 +116,13 @@ export function register(server, getClient) {
       switch (action) {
         case "list_lists": {
           const list = await client.connect(list_name || null);
-          const stores = list.stores || [];
-          const sig = stores.map(s => s.name).join(',');
-          if (sig !== lastStoreSignature) {
-            lastStoreSignature = sig;
-            registeredTool.update({ description: buildDescription(stores) });
+          if (list) {
+            const stores = list.stores || [];
+            const sig = stores.map(s => s.name).join(',');
+            if (sig !== lastStoreSignature) {
+              lastStoreSignature = sig;
+              registeredTool.update({ description: buildDescription(stores) });
+            }
           }
           const lists = client.getLists();
           if (lists.length === 0) return textResponse("No lists found in the account.");
@@ -118,15 +130,7 @@ export function register(server, getClient) {
           return textResponse(`Available lists (${lists.length}):\n${output}`);
         }
         case "list_items": {
-          let resolvedListName = list_name;
-          if (!resolvedListName && !client.defaultListName) {
-            await client.connect(null);
-            const lists = client.getLists();
-            if (lists.length > 1) {
-              resolvedListName = await elicitListName(lists);
-            }
-          }
-          const list = await client.connect(resolvedListName);
+          const list = await connectList(client, list_name);
           const stores = list.stores || [];
           const sig = stores.map(s => s.name).join(',');
           if (sig !== lastStoreSignature) {
@@ -161,7 +165,7 @@ export function register(server, getClient) {
         case "add_item": {
           let itemName = name;
           if (!itemName) itemName = await elicitRequiredField("name", "What item would you like to add?");
-          const list = await client.connect(list_name);
+          const list = await connectList(client, list_name);
 
           const {valid, message} = await validateStoreName(list, params.store_name);
           if (!valid)
@@ -173,7 +177,7 @@ export function register(server, getClient) {
         case "add_items": {
           const entries = params.items;
           if (!entries || entries.length === 0) throw new Error(`Action "add_items" requires a non-empty "items" array`);
-          const list = await client.connect(list_name);
+          const list = await connectList(client, list_name);
           const added = [];
           const failed = [];
           for (const entry of entries) {
@@ -198,7 +202,7 @@ export function register(server, getClient) {
         case "check_item": {
           let itemName = name;
           if (!itemName) itemName = await elicitRequiredField("name", "What item would you like to check off?");
-          const list = await client.connect(list_name);
+          const list = await connectList(client, list_name);
           const resolvedCheck = await resolveItemName(list, itemName);
           await client.removeItem(list, resolvedCheck);
           return textResponse(`Successfully checked off "${resolvedCheck}" from list "${list.name}"`);
@@ -206,7 +210,7 @@ export function register(server, getClient) {
         case "uncheck_item": {
           let itemName = name;
           if (!itemName) itemName = await elicitRequiredField("name", "What item would you like to uncheck?");
-          const list = await client.connect(list_name);
+          const list = await connectList(client, list_name);
           const resolvedUncheck = await resolveCheckedItemName(list, itemName);
           await client.uncheckItem(list, resolvedUncheck);
           return textResponse(`Successfully unchecked "${resolvedUncheck}" on list "${list.name}"`);
@@ -214,27 +218,27 @@ export function register(server, getClient) {
         case "delete_item": {
           let itemName = name;
           if (!itemName) itemName = await elicitRequiredField("name", "What item would you like to delete?");
-          const list = await client.connect(list_name);
+          const list = await connectList(client, list_name);
           const resolvedDelete = await resolveItemName(list, itemName);
           await client.deleteItem(list, resolvedDelete);
           return textResponse(`Successfully deleted "${resolvedDelete}" from list "${list.name}"`);
         }
         case "get_favorites": {
-          const list = await client.connect(list_name || null);
+          const list = await connectList(client, list_name);
           const items = await client.getFavoriteItems(list);
           if (items.length === 0) return textResponse(`No favorite items for list "${list.name}".`);
           const lines = items.map(i => `- ${i.name}${i.details ? ` [${i.details}]` : ''}`).join('\n');
           return textResponse(`Favorite items for "${list.name}" (${items.length}):\n${lines}`);
         }
         case "get_recents": {
-          const list = await client.connect(list_name || null);
+          const list = await connectList(client, list_name);
           const items = await client.getRecentItems(list);
           if (items.length === 0) return textResponse(`No recent items for list "${list.name}".`);
           const lines = items.map(i => `- ${i.name}${i.details ? ` [${i.details}]` : ''}`).join('\n');
           return textResponse(`Recent items for "${list.name}" (${items.length}):\n${lines}`);
         }
         case "list_stores": {
-          const list = await client.connect(list_name || null);
+          const list = await connectList(client, list_name);
           const stores = list.stores || [];
           if (stores.length === 0) return textResponse(`No stores found for list "${list.name}".`);
           const lines = stores.map(s => `- ${s.name}`).join('\n');
