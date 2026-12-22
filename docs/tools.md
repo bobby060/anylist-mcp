@@ -76,7 +76,7 @@ Manage AnyList recipes, including URL import and text parsing.
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `action` | enum | Yes | See actions below |
-| `name` | string | For most actions | Recipe name |
+| `name` | string | For most actions | Recipe name. For get, update and delete, a recipe ID also works. An exact name match wins; a case-insensitive match is used only when exactly one recipe has it, and an ambiguous name returns an error listing the candidates and their IDs |
 | `new_name` | string | No | Rename the recipe (update only) |
 | `search` | string | No | Filter recipes by name (list only) |
 | `ingredients` | array | No | `[{ name, quantity }]` (create, update — replaces list on update) |
@@ -103,7 +103,10 @@ Manage AnyList recipes, including URL import and text parsing.
 // Get full details — ingredients and steps
 { "name": "recipes", "arguments": { "action": "get", "name": "Chicken Tikka Masala" } }
 
-// Create a recipe
+// Get a recipe by ID (shown by list and get)
+{ "name": "recipes", "arguments": { "action": "get", "name": "8f14e45fceea167a5a36dedd4bea2543" } }
+
+// Create a recipe (if the name exists, asks to overwrite it in place; its collections and meal plan events stay)
 { "name": "recipes", "arguments": {
     "action": "create",
     "name": "Simple Pasta",
@@ -180,9 +183,9 @@ Organize recipes into named collections.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `action` | enum | Yes | `list` or `create` |
-| `name` | string | For create | Collection name |
-| `recipe_names` | string[] | No | Recipes to include on creation |
+| `action` | enum | Yes | `list`, `create`, or `delete` |
+| `name` | string | For create, delete | Collection name. For delete, a collection ID also works, and names match the same way as in `recipes` |
+| `recipe_names` | string[] | No | Recipe names or IDs to include on creation. Names match the same way as in `recipes` |
 
 **Actions:**
 
@@ -196,6 +199,9 @@ Organize recipes into named collections.
     "name": "Weeknight Dinners",
     "recipe_names": ["Simple Pasta", "Chicken Tikka Masala"]
 } }
+
+// Delete a collection (its recipes are not deleted)
+{ "name": "recipe_collections", "arguments": { "action": "delete", "name": "Weeknight Dinners" } }
 ```
 
 ---
